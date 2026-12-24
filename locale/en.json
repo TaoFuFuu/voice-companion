@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Voice Companion",
+    "description": "Start or stop the voice service, view status and logs, pair a phone by QR code, and configure cloud endpoints and voice cloning."
+  }
+}

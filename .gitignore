@@ -1,0 +1,16 @@
+node_modules/
+server/node_modules/
+server/data/
+server/logs/
+server/runtime/
+server/workspace/
+server/public/*.apk
+android/.toolchain/
+android/build/
+android/dist/
+android/.gradle/
+*.keystore
+*.jks
+*.log
+.DS_Store
+Thumbs.db

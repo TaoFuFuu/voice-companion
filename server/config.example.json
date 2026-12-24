@@ -1,0 +1,66 @@
+{
+  "server": {
+    "host": "127.0.0.1",
+    "port": 8787,
+    "publicUrl": ""
+  },
+  "access": {
+    "token": ""
+  },
+  "persona": {
+    "name": "声伴",
+    "systemPromptFile": "persona.md",
+    "memoryRecall": false,
+    "personaState": false,
+    "personaScript": "",
+    "personaWho": "",
+    "memoryRecallModule": ""
+  },
+  "llm": {
+    "baseUrl": "https://api.siliconflow.cn/v1",
+    "apiKey": "sk-填你的key",
+    "model": "deepseek-ai/DeepSeek-V3",
+    "temperature": 0.75,
+    "maxTokens": 800,
+    "timeoutMs": 60000,
+    "historyMessages": 24,
+    "historyChars": 9000,
+    "stream": true,
+    "extraBody": {},
+    "extraHeaders": {}
+  },
+  "asr": {
+    "baseUrl": "https://api.siliconflow.cn/v1",
+    "apiKey": "sk-填你的key",
+    "model": "FunAudioLLM/SenseVoiceSmall",
+    "language": "zh",
+    "timeoutMs": 30000
+  },
+  "tts": {
+    "baseUrl": "https://api.siliconflow.cn/v1",
+    "apiKey": "sk-填你的key",
+    "model": "FunAudioLLM/CosyVoice2-0.5B",
+    "voice": "FunAudioLLM/CosyVoice2-0.5B:alex",
+    "format": "mp3",
+    "speed": 1,
+    "timeoutMs": 30000,
+    "extraBody": {}
+  },
+  "call": {
+    "sampleRate": 16000,
+    "vadThreshold": 0.02,
+    "silenceMs": 750,
+    "minSpeechMs": 240,
+    "maxUtteranceMs": 25000,
+    "bargeIn": true,
+    "bargeInThreshold": 0.07,
+    "bargeInMs": 600
+  },
+  "limits": {
+    "maxWsClients": 8,
+    "maxMessageBytes": 262144,
+    "maxHistoryStored": 600,
+    "authFailWindowMs": 60000,
+    "authFailMax": 20
+  }
+}

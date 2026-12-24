@@ -1,0 +1,4 @@
+# dsh-voice-panel：设置页里的「声伴」入口（只操作 F:\dsh\voice 独立服务）
+- insert:
+    - id: dsh-voice-panel
+      name: dsh-voice-panel

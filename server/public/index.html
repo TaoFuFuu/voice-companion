@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+  <meta name="theme-color" content="#080d1a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="哥伦比娅">
+  <title>哥伦比娅 · 语音连线</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body data-mode="info">
+  <div id="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="sigil" aria-hidden="true">
+          <svg viewBox="0 0 64 64" width="38" height="38">
+            <defs>
+              <linearGradient id="moonGrad" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#fff3cf"/>
+                <stop offset="1" stop-color="#c9a45c"/>
+              </linearGradient>
+            </defs>
+            <circle cx="32" cy="32" r="29" fill="none" stroke="rgba(232,201,122,.35)" stroke-width="1"/>
+            <path d="M41.5 12.5a21 21 0 1 0 10 32.5A18 18 0 0 1 41.5 12.5Z" fill="url(#moonGrad)"/>
+            <circle cx="48" cy="18" r="2.1" fill="#e8c97a"/>
+            <circle cx="53" cy="28" r="1.2" fill="#e8c97a" opacity=".8"/>
+            <circle cx="17" cy="47" r="1.1" fill="#e8c97a" opacity=".65"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <div class="brand-name">哥伦比娅</div>
+          <div class="brand-sub">COLUMBINA · VOICE LINK</div>
+        </div>
+      </div>
+      <div class="top-right">
+        <div id="callTimer" class="timer" hidden>00:00</div>
+        <div id="connBadge" class="badge badge-off"><span class="dot"></span><span id="connText">未连接</span></div>
+      </div>
+    </header>
+
+    <div id="noticeBar" class="notice" hidden></div>
+
+    <nav class="tabs" aria-label="模式">
+      <button id="modeInfoBtn" class="tab active" type="button">
+        <span class="tab-ico">✦</span> 信息
+      </button>
+      <button id="modeCallBtn" class="tab" type="button">
+        <span class="tab-ico">☎</span> 通话
+      </button>
+      <div class="tab-spacer"></div>
+      <button id="clearBtn" class="ghost-btn" type="button" title="清空对话">清空</button>
+    </nav>
+
+    <main id="panelInfo" class="panel panel-info">
+      <section id="messages" class="messages" aria-live="polite"></section>
+      <div class="info-bar">
+        <div class="info-status">
+          <span id="infoState" class="state-text">信息模式</span>
+          <label class="check"><input id="speakToggle" type="checkbox" checked><span>语音回复</span></label>
+          <button id="stopAudioBtn" class="mini-btn" type="button" disabled>■ 停</button>
+        </div>
+        <form id="chatForm" class="chat-form" autocomplete="off">
+          <button id="pttBtn" class="ptt-btn" type="button" title="按住说话，松开转成文字">按住说话</button>
+          <input id="textInput" class="text-input" type="text" placeholder="和哥伦比娅说点什么…" enterkeyhint="send" autocomplete="off" autocapitalize="off" spellcheck="false">
+          <button id="sendBtn" class="send-btn" type="submit">发送</button>
+        </form>
+      </div>
+    </main>
+
+    <main id="panelCall" class="panel panel-call" hidden>
+      <section class="call-stage">
+        <div id="orb" class="orb state-idle">
+          <div class="ring ring-a"></div>
+          <div class="ring ring-b"></div>
+          <div class="orb-core">
+            <svg viewBox="0 0 64 64" width="52" height="52" aria-hidden="true">
+              <path d="M41.5 12.5a21 21 0 1 0 10 32.5A18 18 0 0 1 41.5 12.5Z" fill="#fff3cf"/>
+            </svg>
+          </div>
+        </div>
+        <div id="callState" class="call-state">还没有开始通话</div>
+        <div id="callSubtitle" class="call-subtitle" aria-live="polite"></div>
+        <div id="callTranscript" class="call-transcript"></div>
+        <div class="meter-wrap" aria-hidden="true">
+          <div class="meter"><div id="micMeter" class="meter-fill"></div></div>
+          <span class="meter-label">麦克风</span>
+        </div>
+      </section>
+      <div class="call-controls">
+        <button id="startCallBtn" class="call-btn primary" type="button">开始通话</button>
+        <button id="muteBtn" class="call-btn" type="button" disabled>静音</button>
+        <button id="stopSpeakBtn" class="call-btn" type="button" disabled>打断</button>
+        <button id="endCallBtn" class="call-btn danger" type="button" disabled>挂断</button>
+      </div>
+      <div class="call-hint">
+        建议戴耳机，外放可能被回声打断。保持页面在前台；熄屏会让手机暂停麦克风。
+      </div>
+    </main>
+
+    <footer class="foot">
+      <span id="footStatus">独立连接 · 不经过 DSH 会话</span>
+      <span id="cfgStatus" class="cfg-status"></span>
+    </footer>
+  </div>
+  <div id="toast" class="toast" hidden></div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

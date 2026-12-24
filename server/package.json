@@ -1,0 +1,24 @@
+{
+  "name": "columbina-voice",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "哥伦比娅 · 手机远程语音连线（本地网关 + 云端 LLM/ASR/TTS API）",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node tests/e2e.mjs",
+    "test:strategies": "node tests/strategies.mjs",
+    "test:upload": "node tests/voice-upload.mjs",
+    "test:ui": "node tests/ui.mjs",
+    "pair": "node scripts/pair.mjs",
+    "icons": "node scripts/make-icons.mjs"
+  },
+  "dependencies": {
+    "pngjs": "^7.0.0",
+    "qrcode": "^1.5.4",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^26.3.0"
+  }
+}

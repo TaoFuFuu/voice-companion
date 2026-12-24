@@ -1,0 +1,16 @@
+{
+  "name": "哥伦比娅 · 语音连线",
+  "short_name": "哥伦比娅",
+  "description": "手机与本地哥伦比娅远程语音连线",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#070b15",
+  "theme_color": "#070b15",
+  "lang": "zh-CN",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
