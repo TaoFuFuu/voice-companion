@@ -72,8 +72,8 @@ public class VoiceCallService extends Service {
     public static long startedAt() { return sStartedAt; }
     public static boolean isMuted() { return sMuted; }
 
-    private OkHttpClient httpClient;
-    private WebSocket webSocket;
+    private WebCallSocket callSocket;
+    private WebCallSocket webSocket;
     private volatile boolean authed = false;
     private volatile boolean callStarted = false;
     private volatile boolean micRunning = false;
@@ -121,13 +121,7 @@ public class VoiceCallService extends Service {
             else registerReceiver(screenOffReceiver, sf);
             screenReceiverRegistered = true;
         } catch (Exception ignored) {}
-        httpClient = new OkHttpClient.Builder()
-                .protocols(java.util.Collections.singletonList(okhttp3.Protocol.HTTP_1_1))
-                .connectTimeout(10, TimeUnit.SECONDS)
-                .writeTimeout(10, TimeUnit.SECONDS)
-                .readTimeout(0, TimeUnit.SECONDS)
-                .pingInterval(15, TimeUnit.SECONDS)
-                .build();
+        callSocket = new WebCallSocket(getApplicationContext());
     }
 
     private void createChannel() {
@@ -263,7 +257,7 @@ public class VoiceCallService extends Service {
                 msg.put("type", "call_chat");
                 msg.put("text", text);
                 msg.put("id", "text-" + System.currentTimeMillis());
-                webSocket.send(msg.toString());
+                webSocket.sendText(msg.toString());
             } catch (Exception e) {
                 broadcastChatError("发送失败");
             }
@@ -313,63 +307,42 @@ public class VoiceCallService extends Service {
         mainHandler.removeCallbacks(reconnectRunnable);
         authed = false;
         callStarted = false;
-        WebSocket old = webSocket;
+        WebCallSocket old = webSocket;
         webSocket = null;
-        if (old != null) { try { old.cancel(); } catch (Exception ignored) {} }
+        if (old != null) old.close();
+        if (callSocket == null) callSocket = new WebCallSocket(getApplicationContext());
+        final WebCallSocket created = callSocket;
+        webSocket = created;
         try {
-            Request req = new Request.Builder().url(wsUrl).build();
-            final WebSocket created = httpClient.newWebSocket(req, new WebSocketListener() {
-                @Override public void onOpen(final WebSocket ws, Response response) {
-                    mainHandler.post(new Runnable() {
-                        @Override public void run() {
-                            if (ws != webSocket || !sRunning) return;
-                            sendHello();
-                        }
-                    });
+            created.connect(wsUrl, new WebCallSocket.Listener() {
+                @Override public void onOpen() {
+                    if (created != webSocket || !sRunning) return;
+                    sendHello();
                 }
 
-                @Override public void onMessage(final WebSocket ws, final String text) {
-                    mainHandler.post(new Runnable() {
-                        @Override public void run() {
-                            if (ws != webSocket || !sRunning) return;
-                            handleMessage(text);
-                        }
-                    });
+                @Override public void onText(String text) {
+                    if (created != webSocket || !sRunning) return;
+                    handleMessage(text);
                 }
 
-                @Override public void onMessage(WebSocket ws, ByteString bytes) { /* 服务端只发 JSON 文本 */ }
-
-                @Override public void onClosing(WebSocket ws, int code, String reason) {
-                    try { ws.close(1000, "closing"); } catch (Exception ignored) {}
+                @Override public void onClosed(String reason) {
+                    if (created != webSocket) return;
+                    webSocket = null;
+                    authed = false;
+                    callStarted = false;
+                    clearPlayback();
+                    if (sRunning && !stopping) scheduleReconnect("连接断开，重连中…");
                 }
 
-                @Override public void onClosed(final WebSocket ws, int code, String reason) {
-                    mainHandler.post(new Runnable() {
-                        @Override public void run() {
-                            if (ws != webSocket) return;
-                            webSocket = null;
-                            authed = false;
-                            callStarted = false;
-                            clearPlayback();
-                            if (sRunning && !stopping) scheduleReconnect("连接断开，重连中…");
-                        }
-                    });
-                }
-
-                @Override public void onFailure(final WebSocket ws, Throwable t, Response response) {
-                    mainHandler.post(new Runnable() {
-                        @Override public void run() {
-                            if (ws != webSocket) return;
-                            webSocket = null;
-                            authed = false;
-                            callStarted = false;
-                            clearPlayback();
-                            if (sRunning && !stopping) scheduleReconnect("网络异常，重连中…");
-                        }
-                    });
+                @Override public void onError(String reason) {
+                    if (created != webSocket) return;
+                    webSocket = null;
+                    authed = false;
+                    callStarted = false;
+                    clearPlayback();
+                    if (sRunning && !stopping) scheduleReconnect("网络异常，重连中…");
                 }
             });
-            webSocket = created;
         } catch (Exception e) {
             updateStatus("连接地址无效：" + e.getMessage(), true);
             shutdown("连接失败", false);
@@ -384,8 +357,8 @@ public class VoiceCallService extends Service {
     }
 
     private void sendJson(JSONObject o) {
-        WebSocket ws = webSocket;
-        if (ws != null) { try { ws.send(o.toString()); } catch (Exception ignored) {} }
+        WebCallSocket ws = webSocket;
+        if (ws != null) { try { ws.sendText(o.toString()); } catch (Exception ignored) {} }
     }
 
     private void sendHello() {
@@ -515,13 +488,13 @@ public class VoiceCallService extends Service {
 
     /** 把当前开麦/闭麦状态告诉服务端；接通过程中或重连后会再发一次。 */
     private void sendMicState() {
-        WebSocket ws = webSocket;
+        WebCallSocket ws = webSocket;
         if (ws == null || !authed) return;
         try {
             JSONObject o = new JSONObject();
             o.put("type", "mic_state");
             o.put("muted", sMuted);
-            ws.send(o.toString());
+            ws.sendText(o.toString());
         } catch (Exception ignored) {}
     }
 
@@ -583,9 +556,9 @@ public class VoiceCallService extends Service {
                     continue;
                 }
                 if (sMuted) continue; // 读取途中刚好闭麦，丢弃这一小块
-                WebSocket ws = webSocket;
+                WebCallSocket ws = webSocket;
                 if (callStarted && authed && ws != null && !sMuted) {
-                    try { ws.send(ByteString.of(buf, 0, n)); } catch (Exception ignored) {}
+                    try { ws.sendBinary(buf, n); } catch (Exception ignored) {}
                 }
             }
         } catch (Exception e) {
@@ -670,11 +643,11 @@ public class VoiceCallService extends Service {
         micRunning = false;
         mainHandler.removeCallbacks(reconnectRunnable);
         clearPlayback();
-        WebSocket ws = webSocket;
+        WebCallSocket ws = webSocket;
         webSocket = null;
         if (ws != null) {
-            try { ws.send("{\"type\":\"call_stop\"}"); } catch (Exception ignored) {}
-            try { ws.close(1000, "bye"); } catch (Exception ignored) {}
+            try { ws.sendText("{\"type\":\"call_stop\"}"); } catch (Exception ignored) {}
+            try { ws.close(); } catch (Exception ignored) {}
         }
         AudioRecord rec = recorder;
         recorder = null;
@@ -701,9 +674,10 @@ public class VoiceCallService extends Service {
         if (sRunning) shutdown("已断开", false);
         clearPlayback();
         releaseWakeLock();
-        WebSocket ws = webSocket;
+        WebCallSocket ws = webSocket;
         webSocket = null;
-        if (ws != null) { try { ws.cancel(); } catch (Exception ignored) {} }
+        if (ws != null) { try { ws.close(); } catch (Exception ignored) {} }
+        if (callSocket != null) { try { callSocket.destroy(); } catch (Exception ignored) {} }
         AudioRecord rec = recorder;
         recorder = null;
         if (rec != null) { try { rec.stop(); } catch (Exception ignored) {} try { rec.release(); } catch (Exception ignored) {} }
@@ -715,9 +689,6 @@ public class VoiceCallService extends Service {
             screenReceiverRegistered = false;
         }
         try { mainHandler.removeCallbacksAndMessages(null); } catch (Exception ignored) {}
-        try { httpClient.dispatcher().cancelAll(); } catch (Exception ignored) {}
-        try { httpClient.dispatcher().executorService().shutdown(); } catch (Exception ignored) {}
-        try { httpClient.connectionPool().evictAll(); } catch (Exception ignored) {}
         if (tmpAudioFile != null) { try { tmpAudioFile.delete(); } catch (Exception ignored) {} }
         super.onDestroy();
     }
