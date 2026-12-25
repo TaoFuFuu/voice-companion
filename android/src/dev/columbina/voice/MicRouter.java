@@ -152,9 +152,34 @@ final class MicRouter {
         return selectInput(am);
     }
 
-    /** 当前应该使用的输出：用户手动指定且在线；auto 时返回 null 让系统自己选。 */
+    /** 自动输出优先级：有线耳机 > USB > 蓝牙 SCO（通话中）> 蓝牙 LE > 蓝牙 A2DP > 手机扬声器。 */
+    static AudioDeviceInfo selectOutput(AudioManager am) {
+        if (am == null) return null;
+        AudioDeviceInfo wired = null, usb = null, btSco = null, ble = null, btA2dp = null, speaker = null, earpiece = null;
+        for (AudioDeviceInfo d : getOutputs(am)) {
+            int t = d.getType();
+            if (t == AudioDeviceInfo.TYPE_WIRED_HEADSET || t == AudioDeviceInfo.TYPE_WIRED_HEADPHONES) { if (wired == null) wired = d; }
+            else if (t == AudioDeviceInfo.TYPE_USB_HEADSET || t == AudioDeviceInfo.TYPE_USB_DEVICE) { if (usb == null) usb = d; }
+            else if (t == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) { if (btSco == null) btSco = d; }
+            else if (Build.VERSION.SDK_INT >= 31 && (t == AudioDeviceInfo.TYPE_BLE_HEADSET || t == AudioDeviceInfo.TYPE_BLE_SPEAKER)) { if (ble == null) ble = d; }
+            else if (t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP) { if (btA2dp == null) btA2dp = d; }
+            else if (t == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) { if (speaker == null) speaker = d; }
+            else if (t == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE) { if (earpiece == null) earpiece = d; }
+        }
+        if (wired != null) return wired;
+        if (usb != null) return usb;
+        if (btSco != null) return btSco;
+        if (ble != null) return ble;
+        if (btA2dp != null) return btA2dp;
+        if (speaker != null) return speaker;
+        return earpiece;
+    }
+
+    /** 当前应该使用的输出：用户手动指定且在线优先，否则按优先级自动选择。 */
     static AudioDeviceInfo preferredOutput(AudioManager am, Context ctx) {
-        return findSaved(am, outputKey(ctx), false);
+        AudioDeviceInfo saved = findSaved(am, outputKey(ctx), false);
+        if (saved != null) return saved;
+        return selectOutput(am);
     }
 
     static String typeLabel(int t) {

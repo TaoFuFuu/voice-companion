@@ -87,7 +87,12 @@ public class VoiceCallService extends Service {
     private Handler mainHandler;
     private PowerManager.WakeLock wakeLock;
     private MediaPlayer player;
-    private final ArrayDeque<byte[]> playQueue = new ArrayDeque<>();
+    private static final class PlayChunk {
+        final byte[] data;
+        final String mime;
+        PlayChunk(byte[] data, String mime) { this.data = data; this.mime = mime == null ? "" : mime; }
+    }
+    private final ArrayDeque<PlayChunk> playQueue = new ArrayDeque<>();
     private File tmpAudioFile;
     private boolean screenReceiverRegistered = false;
 
@@ -412,9 +417,9 @@ public class VoiceCallService extends Service {
                 String data = o.optString("data", "");
                 if (!data.isEmpty()) {
                     try {
-                        byte[] mp3 = Base64.decode(data, Base64.DEFAULT);
-                        if (mp3 != null && mp3.length > 0) {
-                            playQueue.addLast(mp3);
+                        byte[] audioBytes = Base64.decode(data, Base64.DEFAULT);
+                        if (audioBytes != null && audioBytes.length > 0) {
+                            playQueue.addLast(new PlayChunk(audioBytes, o.optString("mime", "audio/wav")));
                             if (player == null) playNext();
                         }
                     } catch (Exception ignored) {}
@@ -667,31 +672,45 @@ public class VoiceCallService extends Service {
 
     private void playNext() {
         if (!sRunning || player != null) return;
-        byte[] data = playQueue.pollFirst();
-        if (data == null) return;
+        PlayChunk chunk = playQueue.pollFirst();
+        if (chunk == null) return;
         FileOutputStream fos = null;
+        File playFile = null;
         try {
-            fos = new FileOutputStream(tmpAudioFile);
-            fos.write(data);
+            String mime = chunk.mime == null ? "" : chunk.mime.toLowerCase();
+            String ext = mime.contains("wav") ? ".wav" : mime.contains("ogg") ? ".ogg" : mime.contains("flac") ? ".flac" : mime.contains("aac") ? ".aac" : ".mp3";
+            playFile = new File(getCacheDir(), "voice_play" + ext);
+            fos = new FileOutputStream(playFile);
+            fos.write(chunk.data);
             fos.close();
             fos = null;
             final MediaPlayer mp = new MediaPlayer();
-            mp.setAudioAttributes(new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build());
+            final File fPlay = playFile;
+            int usage = AudioAttributes.USAGE_MEDIA;
             try {
                 AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
                 MicRouter.prepareRoute(am, VoiceCallService.this);
                 AudioDeviceInfo outPick = MicRouter.preferredOutput(am, VoiceCallService.this);
-                if (outPick != null) mp.setPreferredDevice(outPick);
+                if (outPick != null) {
+                    try { mp.setPreferredDevice(outPick); } catch (Exception ignored) {}
+                    int t = outPick.getType();
+                    if (t == AudioDeviceInfo.TYPE_BLUETOOTH_SCO || (Build.VERSION.SDK_INT >= 31 && t == AudioDeviceInfo.TYPE_BLE_HEADSET)) {
+                        usage = AudioAttributes.USAGE_VOICE_COMMUNICATION;
+                    }
+                }
             } catch (Exception ignored) {}
-            mp.setDataSource(tmpAudioFile.getAbsolutePath());
+            mp.setAudioAttributes(new AudioAttributes.Builder()
+                    .setUsage(usage)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build());
+            try { mp.setVolume(1f, 1f); } catch (Exception ignored) {}
+            mp.setDataSource(fPlay.getAbsolutePath());
             mp.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
                 @Override public void onCompletion(MediaPlayer m) {
                     if (player != m) { try { m.release(); } catch (Exception ignored) {} return; }
                     player = null;
                     try { m.release(); } catch (Exception ignored) {}
+                    try { fPlay.delete(); } catch (Exception ignored) {}
                     playNext();
                 }
             });
@@ -700,6 +719,7 @@ public class VoiceCallService extends Service {
                     if (player != m) { try { m.release(); } catch (Exception ignored) {} return true; }
                     player = null;
                     try { m.release(); } catch (Exception ignored) {}
+                    try { fPlay.delete(); } catch (Exception ignored) {}
                     playNext();
                     return true;
                 }
@@ -710,8 +730,16 @@ public class VoiceCallService extends Service {
         } catch (Exception e) {
             if (fos != null) { try { fos.close(); } catch (Exception ignored) {} }
             if (player != null) { try { player.release(); } catch (Exception ignored) {} player = null; }
+            if (playFile != null) { try { playFile.delete(); } catch (Exception ignored) {} }
+            updateStatus("播报播放失败：" + clip(messageOf(e), 60), false);
             if (!playQueue.isEmpty()) playNext();
         }
+    }
+
+    private static String messageOf(Throwable e) {
+        if (e == null) return "未知错误";
+        String m = e.getMessage();
+        return m == null || m.isEmpty() ? e.getClass().getSimpleName() : m;
     }
 
     private void clearPlayback() {

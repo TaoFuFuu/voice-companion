@@ -3,8 +3,8 @@
 声伴是一套手机 ↔ 电脑的远程语音/文字伙伴套件：**DSH 设置页插件「声伴」**（本仓库根目录，包名 `dsh-voice-panel`）+ **本机语音服务**（`server/`）+ **Android 原生 App「声伴」**（`android/`）。手机可以通过一台有公网 IP 的服务器做中转（服务器提供 HTTPS 反向代理，本机用 SSH 反向隧道把语音服务端口送过去）或局域网访问电脑上的语音服务；通话支持语音识别、大模型回复、TTS 合成与克隆音色，未通话时也能纯文字聊天且不触发 TTS。
 
 - GitHub 仓库：<https://github.com/TaoFuFuu/voice-companion>
-- 最新 Release：<https://github.com/TaoFuFuu/voice-companion/releases/tag/v1.0.0>
-- 最新 APK：`voice-companion-android.apk`（**v1.0.0 / versionCode 32**，约 485 KB，`dev.voicecompanion.app`，应用名「声伴」，minSdk 26 / targetSdk 34）。SHA-256：`85A1A27B6EF2AB0876770F4D8AA55F4C61533CCB8E0D1D561A0E3DC6365D28CC`
+- 最新 Release：<https://github.com/TaoFuFuu/voice-companion/releases/tag/v1.0.1>
+- 最新 APK：`voice-companion-android.apk`（**v1.0.1 / versionCode 33**，约 489 KB，`dev.voicecompanion.app`，应用名「声伴」，minSdk 26 / targetSdk 34）。SHA-256：`00D9E052761A5EB4D5BE561F4F83E87AAB28D03CE3D466A69364B24D4750AC77`
 
 > 首次使用请先看下面的「快速开始」。旧版「哥伦比娅语音」（包名 `dev.columbina.voice`）和新包名不同，如果手机上还有旧版，请先卸载旧版再安装「声伴」；服务器端的 `data/config.json`、语音策略、克隆音色和对话历史不受影响。
 
@@ -27,7 +27,7 @@
    - 按 DSH 插件安装约定同步 lockfile，往 `profiles/desktop/cordis.patch.yml` 末尾追加一行注释触发重组（或重启 DSH）。
    - 本插件不依赖 `@deepseek-ai/dsh-*` 宿主包，兼容 DSH 0.3.0-rc.4（React 19 客户端）。
 3. **打开设置页**：DSH → 设置 → 左侧「声伴」。在面板里点「启动语音服务」、查看状态/日志/云端接口配置、二维码和克隆音色入口。
-4. **安装 APK**：从 [Releases](https://github.com/TaoFuFuu/voice-companion/releases/tag/v1.0.0) 下载 `voice-companion-android.apk` 安装。手机和电脑无需同一 Wi-Fi（走公网中转时）；电脑端服务必须开启。
+4. **安装 APK**：从 [Releases](https://github.com/TaoFuFuu/voice-companion/releases/tag/v1.0.1) 下载 `voice-companion-android.apk` 安装。手机和电脑无需同一 Wi-Fi（走公网中转时）；电脑端服务必须开启。
 5. **配对**：手机 App → 通话页 →「扫一扫配对」扫 DSH 面板里的二维码（或手动粘贴配对链接）。配对链接含 token，请勿公开分享。配对信息保存在手机本机，退出 App/重启后仍保留。
 
 ## DSH 插件「声伴」使用说明
@@ -68,6 +68,11 @@
 - 公网中转（服务器只做中转）：准备一台有公网 IP、能 SSH 登录的服务器（云服务器或其它都行），装 Caddy 等反向代理并把 `https://<你的域名>` 反代到服务器本机的 `127.0.0.1:8787`（HTTPS 443，Caddy 可自动申请证书）；在电脑上运行 `ssh -N -T -R 127.0.0.1:8787:127.0.0.1:8787 <user>@<服务器地址>` 建立 SSH 反向隧道；把公网地址填进 `server/data/config.json` 的 `server.publicUrl`。手机端配对与访问都走这个公网地址，手机配对链接里的 `#t=` 是访问 token。服务器只做公网 HTTPS 反代与隧道中转，不存 API Key、配置文件或聊天记录，这些都在电脑本机。
 
 ## 更新日志（Changelog / 日志）
+
+### v1.0.1（2026-12-25，当前版本）
+- **修复通话回复没有声音**：服务端 TTS 返回的是 `audio/wav`，App 之前把音频一律写成 `voice_play.mp3` 再交给 MediaPlayer；改为按服务端 `mime` 选择 `.wav/.ogg/.flac/.aac/.mp3` 扩展名并播放，播放失败会在通话状态提示具体原因。
+- **修复播报输出路由**：自动输出优先级改为有线耳机 > USB > 蓝牙 SCO > 蓝牙 LE > 蓝牙 A2DP > 手机扬声器；MediaPlayer 明确 `setPreferredDevice`，蓝牙 SCO 播报使用 `USAGE_VOICE_COMMUNICATION`，有线耳机/手机扬声器使用 `USAGE_MEDIA`，避免蓝牙耳机通话时 TTS 走错路由没声音。
+- 版本号 1.0.1 / versionCode 33。
 
 ### v1.0.0（2026-12-25，正式版）
 - **1.0.0 正式版**：整合 v0.8.0 的非通话 HTTP 走系统 WebView（Chromium 网络栈）与 v0.9.0 的通话 WebSocket 走 WebView，App 全部网络请求都不再依赖会被部分网络设备注入 RST 的 Conscrypt TLS。
