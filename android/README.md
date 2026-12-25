@@ -1,5 +1,3 @@
-版本 v0.6.11 / versionCode 20
-
 # dsh-voice-android · 声伴（Voice Companion）Android 原生语音端
 
 给 `F:\dsh\voice` 的手机端原生 Android App：解决浏览器切后台/锁屏后麦克风和 WebSocket 被系统暂停的问题，同时做成可给不同伙伴、不同音色使用的通用开源形态（v0.6.0 起不再写死「哥伦比娅」）。

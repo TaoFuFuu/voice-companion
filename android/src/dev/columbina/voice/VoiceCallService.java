@@ -123,6 +123,7 @@ public class VoiceCallService extends Service {
         } catch (Exception ignored) {}
         httpClient = new OkHttpClient.Builder()
                 .dns(VoiceApi.pinnedDns())
+                .proxy(java.net.Proxy.NO_PROXY)
                 .protocols(java.util.Collections.singletonList(okhttp3.Protocol.HTTP_1_1))
                 .connectTimeout(10, TimeUnit.SECONDS)
                 .writeTimeout(10, TimeUnit.SECONDS)

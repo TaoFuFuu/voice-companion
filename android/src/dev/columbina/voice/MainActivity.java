@@ -74,7 +74,7 @@ public class MainActivity extends Activity {
     private static final String PREF_LINK = "pairing_link";
     // 不内置任何服务器地址：必须通过扫码/粘贴完整配对链接指定自己的服务器
     private static final String DEFAULT_WS = "";
-    private static final String APP_VERSION = "0.6.11";
+    private static final String APP_VERSION = "0.6.12";
     private static final int C_BG = 0xFFF7F5F0;
     private static final int C_INK = 0xFF132A3A;
     private static final int C_MUTED = 0xFF8A94A3;
@@ -213,6 +213,7 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) {}
         httpClient = new OkHttpClient.Builder()
                 .dns(VoiceApi.pinnedDns())
+                .proxy(java.net.Proxy.NO_PROXY)
                 .connectTimeout(4, TimeUnit.SECONDS)
                 .readTimeout(10, TimeUnit.SECONDS)
                 .writeTimeout(8, TimeUnit.SECONDS)
@@ -221,6 +222,7 @@ public class MainActivity extends Activity {
         // 文字聊天 WebSocket 单独用无读超时的客户端：长回复/DSH 思考超过 10 秒不会被误杀
         chatWsClient = new OkHttpClient.Builder()
                 .dns(VoiceApi.pinnedDns())
+                .proxy(java.net.Proxy.NO_PROXY)
                 .protocols(java.util.Collections.singletonList(okhttp3.Protocol.HTTP_1_1))
                 .connectTimeout(10, TimeUnit.SECONDS)
                 .readTimeout(0, TimeUnit.SECONDS)
@@ -230,6 +232,7 @@ public class MainActivity extends Activity {
         // 不依赖 WebSocket 的文字聊天通道：直接 HTTP POST /api/chat（服务端 speak:false，不触发 TTS）
         chatHttpClient = new OkHttpClient.Builder()
                 .dns(VoiceApi.pinnedDns())
+                .proxy(java.net.Proxy.NO_PROXY)
                 .connectTimeout(10, TimeUnit.SECONDS)
                 .readTimeout(0, TimeUnit.SECONDS)
                 .writeTimeout(15, TimeUnit.SECONDS)

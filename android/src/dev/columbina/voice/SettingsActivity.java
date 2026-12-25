@@ -165,6 +165,7 @@ public class SettingsActivity extends Activity {
         } catch (Exception ignored) {}
         httpClient = new OkHttpClient.Builder()
                 .dns(VoiceApi.pinnedDns())
+                .proxy(java.net.Proxy.NO_PROXY)
                 .connectTimeout(4, TimeUnit.SECONDS)
                 .readTimeout(10, TimeUnit.SECONDS)
                 .writeTimeout(8, TimeUnit.SECONDS)

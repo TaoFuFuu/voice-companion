@@ -3,8 +3,8 @@
 声伴是一套手机 ↔ 电脑的远程语音/文字伙伴套件：**DSH 设置页插件「声伴」**（本仓库根目录，包名 `dsh-voice-panel`）+ **本机语音服务**（`server/`）+ **Android 原生 App「声伴」**（`android/`）。手机可以通过一台有公网 IP 的服务器做中转（服务器提供 HTTPS 反向代理，本机用 SSH 反向隧道把语音服务端口送过去）或局域网访问电脑上的语音服务；通话支持语音识别、大模型回复、TTS 合成与克隆音色，未通话时也能纯文字聊天且不触发 TTS。
 
 - GitHub 仓库：<https://github.com/TaoFuFuu/voice-companion>
-- 最新 Release：<https://github.com/TaoFuFuu/voice-companion/releases/tag/v0.6.11>
-- 最新 APK：`voice-companion-android.apk`（**v0.6.11 / versionCode 20**，约 469 KB，`dev.voicecompanion.app`，应用名「声伴」，minSdk 26 / targetSdk 34）。SHA-256：`423C96EECF9C2CB2617144BC8016B47848D17090762542015FA4FC053B7E06B9`
+- 最新 Release：<https://github.com/TaoFuFuu/voice-companion/releases/tag/v0.6.12>
+- 最新 APK：`voice-companion-android.apk`（**v0.6.12 / versionCode 21**，约 469 KB，`dev.voicecompanion.app`，应用名「声伴」，minSdk 26 / targetSdk 34）。SHA-256：`24313D6B5487C9ACC728AAE31C6B643DA0E0EBE8678359779D7EC70CAEAFF137`
 
 > 首次使用请先看下面的「快速开始」。旧版「哥伦比娅语音」（包名 `dev.columbina.voice`）和新包名不同，如果手机上还有旧版，请先卸载旧版再安装「声伴」；服务器端的 `data/config.json`、语音策略、克隆音色和对话历史不受影响。
 
@@ -27,7 +27,7 @@
    - 按 DSH 插件安装约定同步 lockfile，往 `profiles/desktop/cordis.patch.yml` 末尾追加一行注释触发重组（或重启 DSH）。
    - 本插件不依赖 `@deepseek-ai/dsh-*` 宿主包，兼容 DSH 0.3.0-rc.4（React 19 客户端）。
 3. **打开设置页**：DSH → 设置 → 左侧「声伴」。在面板里点「启动语音服务」、查看状态/日志/云端接口配置、二维码和克隆音色入口。
-4. **安装 APK**：从 [Releases](https://github.com/TaoFuFuu/voice-companion/releases/tag/v0.6.11) 下载 `voice-companion-android.apk` 安装。手机和电脑无需同一 Wi-Fi（走公网中转时）；电脑端服务必须开启。
+4. **安装 APK**：从 [Releases](https://github.com/TaoFuFuu/voice-companion/releases/tag/v0.6.12) 下载 `voice-companion-android.apk` 安装。手机和电脑无需同一 Wi-Fi（走公网中转时）；电脑端服务必须开启。
 5. **配对**：手机 App → 通话页 →「扫一扫配对」扫 DSH 面板里的二维码（或手动粘贴配对链接）。配对链接含 token，请勿公开分享。配对信息保存在手机本机，退出 App/重启后仍保留。
 
 ## DSH 插件「声伴」使用说明
@@ -69,7 +69,11 @@
 
 ## 更新日志（Changelog / 日志）
 
-### v0.6.11（2026-12-25，当前版本）
+### v0.6.12（2026-12-25，当前版本）
+- **修复部分 Wi‑Fi 下 App 请求被系统/路由器代理劫持**：所有 OkHttp 客户端显式 `.proxy(Proxy.NO_PROXY)`，不再走系统 Wi‑Fi HTTP 代理，直连已固定解析的阿里云中转 IP；仍保留 pinnedDns 与 HTTPS 证书校验。
+- 版本号 0.6.12 / versionCode 21。
+
+### v0.6.11（2026-12-25）
 - **修复家庭 Wi‑Fi 下 App 连不上**：所有 OkHttp 客户端（历史/聊天/设置/克隆/通话）接入 `VoiceApi.pinnedDns()`，对 `120-24-60-22.sslip.io` 这类 `a-b-c-d.sslip.io` 域名直接使用域名编码的 IPv4 地址，绕过手机在部分 Wi‑Fi 下被污染的/走不通的系统 DNS；URL 仍保留域名，SNI 与 HTTPS 证书校验不变。
 - 版本号 0.6.11 / versionCode 20。
 

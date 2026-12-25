@@ -150,6 +150,7 @@ public class VoiceCloneActivity extends Activity {
         } catch (Exception ignored) {}
         httpClient = new OkHttpClient.Builder()
                 .dns(VoiceApi.pinnedDns())
+                .proxy(java.net.Proxy.NO_PROXY)
                 .connectTimeout(8, TimeUnit.SECONDS)
                 .readTimeout(75, TimeUnit.SECONDS)
                 .writeTimeout(40, TimeUnit.SECONDS)
