@@ -122,6 +122,7 @@ public class VoiceCallService extends Service {
             screenReceiverRegistered = true;
         } catch (Exception ignored) {}
         httpClient = new OkHttpClient.Builder()
+                .dns(VoiceApi.pinnedDns())
                 .protocols(java.util.Collections.singletonList(okhttp3.Protocol.HTTP_1_1))
                 .connectTimeout(10, TimeUnit.SECONDS)
                 .writeTimeout(10, TimeUnit.SECONDS)

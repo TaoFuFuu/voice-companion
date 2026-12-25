@@ -149,6 +149,7 @@ public class VoiceCloneActivity extends Activity {
                     | (android.os.Build.VERSION.SDK_INT >= 26 ? View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0));
         } catch (Exception ignored) {}
         httpClient = new OkHttpClient.Builder()
+                .dns(VoiceApi.pinnedDns())
                 .connectTimeout(8, TimeUnit.SECONDS)
                 .readTimeout(75, TimeUnit.SECONDS)
                 .writeTimeout(40, TimeUnit.SECONDS)

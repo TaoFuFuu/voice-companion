@@ -1,11 +1,13 @@
+版本 v0.6.11 / versionCode 20
+
 # dsh-voice-android · 声伴（Voice Companion）Android 原生语音端
 
-给 `<语音服务目录>` 的手机端原生 Android App：解决浏览器切后台/锁屏后麦克风和 WebSocket 被系统暂停的问题，同时做成可给不同伙伴、不同音色使用的通用开源形态（v0.6.0 起不再写死「哥伦比娅」）。
+给 `F:\dsh\voice` 的手机端原生 Android App：解决浏览器切后台/锁屏后麦克风和 WebSocket 被系统暂停的问题，同时做成可给不同伙伴、不同音色使用的通用开源形态（v0.6.0 起不再写死「哥伦比娅」）。
 
 ## 产物
 
 - `dist/voice-companion-android.apk`（v0.6.6，约 469 KB；Android 桌面显示名「声伴」；包名改为 `dev.voicecompanion.app`（彻底去掉旧包身份，系统「应用信息」明确显示「声伴」；因为换了包名，安装后会和旧版「哥伦比娅语音」并存，需要先卸载旧版），versionCode 15 / versionName `0.6.6`，minSdk 26 / targetSdk 34；v2+v3 签名；debug 本地证书与旧版同一把 key，但包名已变，不能直接覆盖旧「哥伦比娅语音」，请先卸载旧版再安装）
-- 同一份 APK 放在 `<语音服务目录>\public\voice-companion-android.apk`，本机语音服务启动后可经 `https://<你的公网域名> 下载（旧的 `columbina-voice-android.apk` 文件名与路由已停用）。
+- 同一份 APK 放在 `F:\dsh\voice\public\voice-companion-android.apk`，本机语音服务启动后可经 `https://120-24-60-22.sslip.io/voice-companion-android.apk` 下载（旧的 `columbina-voice-android.apk` 文件名与路由已停用）。
 - APK 里没有任何 token / API key。配对链接、个人资料、会话头像只存在手机 App 私有目录。
 
 ## 功能
@@ -37,7 +39,7 @@
 - `CallScreenActivity`：锁屏页，`onStart` 注册 `ACTION_STATUS`（NOT_EXPORTED）与 `ACTION_USER_PRESENT`（EXPORTED）广播、1 秒计时 Runnable；`onStop` 注销并移除回调，`onDestroy` 清 Handler；动态读取 `AppProfile` 与 `AvatarUtil`。`ACTION_USER_PRESENT` 或「解锁」按钮（`requestDismissKeyguard`）后结束；「挂断」发 `VoiceCallService.ACTION_STOP`。
 - `VoiceCallService`：原 AudioRecord 16k PCM / WAV 播放 / VAD 打断 / 重连逻辑保留；`handleMessage` 增加 `state` 映射为通知/状态栏文案（thinking→正在想，listening/speaking→正在听，回复后 3.5 秒内保留回复摘要）；`ACTION_SEND_TEXT` 在通话已认证时发送 `call_chat`，未就绪时广播错误事件；`sStartedAt` 供锁屏计时；`onCreate` 注册屏幕熄灭广播、`onDestroy` 注销并取消 OkHttp 全部请求、shutdown executor/连接池、移除 Handler 回调；`onStartCommand`/`shutdown`/`onDestroy` 复位计时与状态。`buildNotification` 动态读伙伴名、`BigTextStyle`、`VISIBILITY_PUBLIC`、`setFullScreenIntent`（API34 `canUseFullScreenIntent()` 为 false 时不加）。
 - `QRScanActivity` 保留原有扫码解码与资源释放逻辑，只简化了文案和返回按钮样式；`VoiceApi` 提供新页面共用的配对链接→HTTP base + Bearer 解析和错误提取；`AppProfile` 统一资料/默认值。
-- 服务端（`<语音服务目录>`）新增：`lib/voice-clone.mjs`（校验名称/文字稿/MIME/base64/512B–10MB；调用云端 `/uploads/audio/voice`，超时 60s；成功原子写回 `config.json` 的 `tts.voice`，其它字段保留，`getConfig()` 按 mtime 自动热读）；`server.mjs` 新增 Bearer 鉴权的 `POST /api/voice/upload`（15MB JSON 上限，400/413/502/429 映射）和 WS `{type:"call_chat", text, id}`（仅 `conn.call` 为真时走 `startTextTurn(mode:'call', speak:true)`，非通话返回错误）；普通 `{type:"chat", speak:false}` 保持只回文字不调 TTS；静态白名单改为 `/voice-companion-android.apk`。
+- 服务端（`F:\dsh\voice`）新增：`lib/voice-clone.mjs`（校验名称/文字稿/MIME/base64/512B–10MB；调用云端 `/uploads/audio/voice`，超时 60s；成功原子写回 `config.json` 的 `tts.voice`，其它字段保留，`getConfig()` 按 mtime 自动热读）；`server.mjs` 新增 Bearer 鉴权的 `POST /api/voice/upload`（15MB JSON 上限，400/413/502/429 映射）和 WS `{type:"call_chat", text, id}`（仅 `conn.call` 为真时走 `startTextTurn(mode:'call', speak:true)`，非通话返回错误）；普通 `{type:"chat", speak:false}` 保持只回文字不调 TTS；静态白名单改为 `/voice-companion-android.apk`。
 
 ## 验证与已知限制
 
@@ -56,6 +58,6 @@
 5. `d8.bat --release --min-api 26 --lib android.jar --output build/dex build/classes.jar libs/okhttp-3.14.9.jar libs/okio-1.17.2.jar libs/zxing-core-3.5.3.jar`
 6. `jar ufM build/base.apk -C build/dex classes.dex` → 复制为 unsigned.apk；`zipalign -f -p 4 build/unsigned.apk build/aligned.apk`
 7. `apksigner.bat sign --ks build/debug.keystore --ks-pass pass:android --key-pass pass:android --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --out dist/voice-companion-android.apk build/aligned.apk`
-8. 复制到 `<语音服务目录>\public\voice-companion-android.apk`（本机语音服务当前按「显式启动」规则处于停止状态）。
+8. 复制到 `F:\dsh\voice\public\voice-companion-android.apk`（本机语音服务当前按「显式启动」规则处于停止状态）。
 
 ZXing core 3.5.3 来自 `https://maven.aliyun.com/repository/public/com/google/zxing/core/3.5.3/core-3.5.3.jar`（约 608 KB）。
