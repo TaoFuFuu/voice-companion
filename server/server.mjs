@@ -55,6 +55,7 @@ const STATIC_ALLOW = new Map([
 ])
 
 const store = new HistoryStore(DATA_DIR, { maxStored: getConfig().limits.maxHistoryStored || 600 })
+const httpChatJobs = new Map()
 
 function tokenEq(a, b) {
   const x = Buffer.from(String(a || '')), y = Buffer.from(String(b || ''))
@@ -203,34 +204,48 @@ const server = http.createServer(async (req, res) => {
     const text = String(body?.text || '').trim().slice(0, 2000)
     if (!text) return sendJson(res, 400, { ok: false, error: '消息不能为空' })
     const id = String(body?.id || '').slice(0, 80) || randomUUID()
-    let resolveEnd
-    const ended = new Promise((r) => { resolveEnd = r })
-    const conn = {
-      id: 'http-' + randomUUID(),
-      ws: {
-        readyState: 1,
-        send: (raw) => {
-          try {
-            const m = JSON.parse(raw)
-            if (m.type === 'assistant_delta') conn._deltas += String(m.delta || '')
-            if (m.type === 'assistant_done') conn._reply = String(m.text || conn._deltas || '')
-            if (m.type === 'error') { conn._error = String(m.message || '出错了'); resolveEnd() }
-            if (m.type === 'reply_end') resolveEnd()
-          } catch {}
-        },
-      },
-      call: false, mode: 'info', turn: null, vad: null, asrBusy: false, pendingUtterances: [],
-      muted: false, ptt: { active: false, chunks: [], bytes: 0 }, state: 'idle', lastLevelSent: 0, alive: true,
-      _deltas: '', _reply: '', _error: '',
+    // 同一 id 的重试复用同一个任务/结果，避免客户端网络重试造成重复消息或重复回复
+    let job = httpChatJobs.get(id)
+    if (!job) {
+      job = (async () => {
+        let resolveEnd
+        const ended = new Promise((r) => { resolveEnd = r })
+        const conn = {
+          id: 'http-' + randomUUID(),
+          ws: {
+            readyState: 1,
+            send: (raw) => {
+              try {
+                const m = JSON.parse(raw)
+                if (m.type === 'assistant_delta') conn._deltas += String(m.delta || '')
+                if (m.type === 'assistant_done') conn._reply = String(m.text || conn._deltas || '')
+                if (m.type === 'error') { conn._error = String(m.message || '出错了'); resolveEnd() }
+                if (m.type === 'reply_end') resolveEnd()
+              } catch {}
+            },
+          },
+          call: false, mode: 'info', turn: null, vad: null, asrBusy: false, pendingUtterances: [],
+          muted: false, ptt: { active: false, chunks: [], bytes: 0 }, state: 'idle', lastLevelSent: 0, alive: true,
+          _deltas: '', _reply: '', _error: '',
+        }
+        try {
+          await startTextTurn(conn, { text, mode: 'info', turnId: id, speak: false })
+          await Promise.race([ended, new Promise((r) => setTimeout(r, 5000))])
+        } catch (e) {
+          return { status: 502, body: { ok: false, error: friendlyError(e), id } }
+        }
+        if (conn._error) return { status: 502, body: { ok: false, error: conn._error, id } }
+        return { status: 200, body: { ok: true, id, text: conn._reply || conn._deltas || '', speak: false } }
+      })()
+      httpChatJobs.set(id, job)
+      setTimeout(() => httpChatJobs.delete(id), 5 * 60 * 1000).unref?.()
+      if (httpChatJobs.size > 200) {
+        const firstKey = httpChatJobs.keys().next().value
+        if (firstKey && firstKey !== id) httpChatJobs.delete(firstKey)
+      }
     }
-    try {
-      await startTextTurn(conn, { text, mode: 'info', turnId: id, speak: false })
-      await Promise.race([ended, new Promise((r) => setTimeout(r, 5000))])
-    } catch (e) {
-      return sendJson(res, 502, { ok: false, error: friendlyError(e), id })
-    }
-    if (conn._error) return sendJson(res, 502, { ok: false, error: conn._error, id })
-    return sendJson(res, 200, { ok: true, id, text: conn._reply || conn._deltas || '', speak: false })
+    const out = await job
+    return sendJson(res, out.status, out.body)
   }
   if (pathname === '/api/settings') {
     if (!checkHttpAuth(req, u)) return sendJson(res, 401, { ok: false, error: 'unauthorized' })

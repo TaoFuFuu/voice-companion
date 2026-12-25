@@ -295,49 +295,40 @@ public class VoiceCloneActivity extends Activity {
             currentVoiceValue.setText("读取中…");
             currentVoiceModel.setText("");
         }
-        Request req;
-        try {
-            req = new Request.Builder().url(at[0] + "/api/voice")
-                    .header("Authorization", "Bearer " + at[1])
-                    .header("Accept", "application/json").get().build();
-        } catch (Exception e) {
-            currentVoiceValue.setText("读取失败");
-            return;
-        }
-        httpClient.newCall(req).enqueue(new Callback() {
-            @Override public void onFailure(Call call, java.io.IOException e) {
+        final String base = at[0], token = at[1];
+        new Thread(new Runnable() {
+            @Override public void run() {
+                VoiceHttp.Resp resp = null;
+                Exception err = null;
+                try { resp = VoiceHttp.request("GET", base + "/api/voice", token, null, 8000, 15000); }
+                catch (Exception e) { err = e; }
+                final VoiceHttp.Resp fr = resp;
+                final Exception fe = err;
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
                         if (destroyed || isFinishing() || isDestroyed()) return;
-                        if (voiceLoadAttempts < 3) {
+                        if (fe != null) {
+                            if (voiceLoadAttempts < 3) {
+                                currentVoiceTag.setText("");
+                                currentVoiceValue.setText("网络波动，正在重试…");
+                                currentVoiceValue.postDelayed(new Runnable() {
+                                    @Override public void run() {
+                                        if (!destroyed && !isFinishing() && !isDestroyed()) loadCurrentVoice();
+                                    }
+                                }, 500L * voiceLoadAttempts);
+                                return;
+                            }
                             currentVoiceTag.setText("");
-                            currentVoiceValue.setText("网络波动，正在重试…");
-                            currentVoiceValue.postDelayed(new Runnable() {
-                                @Override public void run() {
-                                    if (!destroyed && !isFinishing() && !isDestroyed()) loadCurrentVoice();
-                                }
-                            }, 500L * voiceLoadAttempts);
+                            currentVoiceValue.setText("读取失败：" + VoiceApi.messageOf(fe));
                             return;
                         }
-                        currentVoiceTag.setText("");
-                        currentVoiceValue.setText("读取失败：" + VoiceApi.messageOf(e));
-                    }
-                });
-            }
-            @Override public void onResponse(Call call, Response response) {
-                final String body = VoiceApi.readBody(response);
-                final int code = response.code();
-                try { response.close(); } catch (Exception ignored) {}
-                runOnUiThread(new Runnable() {
-                    @Override public void run() {
-                        if (destroyed || isFinishing() || isDestroyed()) return;
-                        if (code != 200) {
+                        if (fr.code != 200) {
                             currentVoiceTag.setText("");
-                            currentVoiceValue.setText("读取失败：" + VoiceApi.apiErrorText(body, code));
+                            currentVoiceValue.setText("读取失败：" + VoiceApi.apiErrorText(fr.body, fr.code));
                             return;
                         }
                         try {
-                            JSONObject j = new JSONObject(body);
+                            JSONObject j = new JSONObject(fr.body);
                             voiceLoadAttempts = 0;
                             applyCurrentVoice(j.optString("voice", ""), j.optString("model", ""), j.optBoolean("configured", false), j.optBoolean("cloned", false));
                         } catch (Exception e) {
@@ -346,7 +337,7 @@ public class VoiceCloneActivity extends Activity {
                     }
                 });
             }
-        });
+        }, "voice-current-load").start();
     }
 
     private void pickAudio() {
@@ -485,25 +476,15 @@ public class VoiceCloneActivity extends Activity {
                     body.put("customName", name);
                     body.put("text", text);
                     body.put("audioDataUrl", "data:" + mime + ";base64," + b64);
-                    RequestBody rb = RequestBody.create(MediaType.parse("application/json; charset=utf-8"), body.toString());
-                    Request req = new Request.Builder().url(base + "/api/voice/upload")
-                            .header("Authorization", "Bearer " + token)
-                            .header("Accept", "application/json").post(rb).build();
-                    Call call = httpClient.newCall(req);
-                    if (destroyed) return;
-                    activeCall = call;
-                    if (destroyed) { call.cancel(); return; }
-                    Response resp = call.execute();
-                    final String respBody = VoiceApi.readBody(resp);
-                    final int code = resp.code();
-                    try { resp.close(); } catch (Exception ignored) {}
+                    VoiceHttp.Resp resp = VoiceHttp.request("POST", base + "/api/voice/upload", token, body.toString(), 10000, 90000);
+                    final String respBody = resp.body;
+                    final int code = resp.code;
                     final boolean ok = code == 200;
                     final String err = ok ? "" : VoiceApi.apiErrorText(respBody, code);
                     runOnUiThread(new Runnable() {
                         @Override public void run() {
                             if (destroyed || isFinishing() || isDestroyed()) return;
                             uploading = false;
-                            activeCall = null;
                             uploadBtn.setEnabled(true);
                             uploadBtn.setAlpha(1f);
                             pickBtn.setEnabled(true);
@@ -529,7 +510,6 @@ public class VoiceCloneActivity extends Activity {
                         @Override public void run() {
                             if (destroyed || isFinishing() || isDestroyed()) return;
                             uploading = false;
-                            activeCall = null;
                             uploadBtn.setEnabled(true);
                             uploadBtn.setAlpha(1f);
                             pickBtn.setEnabled(true);

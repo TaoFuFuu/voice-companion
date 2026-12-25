@@ -407,41 +407,33 @@ public class SettingsActivity extends Activity {
             return;
         }
         msgView.setText("");
-        Request req;
-        try {
-            req = new Request.Builder().url(at[0] + "/api/settings")
-                    .header("Authorization", "Bearer " + at[1])
-                    .header("Accept", "application/json").get().build();
-        } catch (Exception e) {
-            msgView.setText("配对地址无效");
-            return;
-        }
-        httpClient.newCall(req).enqueue(new Callback() {
-            @Override public void onFailure(Call call, java.io.IOException e) {
+        final String base = at[0];
+        final String token = at[1];
+        new Thread(new Runnable() {
+            @Override public void run() {
+                VoiceHttp.Resp resp = null;
+                Exception err = null;
+                try { resp = VoiceHttp.request("GET", base + "/api/settings", token, null, 6000, 12000); }
+                catch (Exception e) { err = e; }
+                final VoiceHttp.Resp fr = resp;
+                final Exception fe = err;
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
                         if (isFinishing() || isDestroyed()) return;
-                        msgView.setText("未连接服务，使用本机设置：" + VoiceApi.messageOf(e));
-                        updateInputsEnabled();
-                    }
-                });
-            }
-            @Override public void onResponse(Call call, Response response) {
-                final String body = VoiceApi.readBody(response);
-                final int code = response.code();
-                try { response.close(); } catch (Exception ignored) {}
-                runOnUiThread(new Runnable() {
-                    @Override public void run() {
-                        if (isFinishing() || isDestroyed()) return;
-                        if (code != 200) {
-                            msgView.setText("使用本机设置：" + VoiceApi.apiErrorText(body, code));
+                        if (fe != null) {
+                            msgView.setText("未连接服务，使用本机设置：" + VoiceApi.messageOf(fe));
+                            updateInputsEnabled();
+                            return;
+                        }
+                        if (fr.code != 200) {
+                            msgView.setText("使用本机设置：" + VoiceApi.apiErrorText(fr.body, fr.code));
                             updateInputsEnabled();
                             return;
                         }
                         try {
-                            JSONObject j = new JSONObject(body);
-                            JSONObject s = j.optJSONObject("settings");
-                            if (s != null) LocalSettings.save(SettingsActivity.this, s, false);
+                            JSONObject j = new JSONObject(fr.body);
+                            JSONObject stored = j.optJSONObject("settings");
+                            if (stored != null) LocalSettings.save(SettingsActivity.this, stored, false);
                             applyPayload(j);
                             loaded = true;
                             updateInputsEnabled();
@@ -452,49 +444,38 @@ public class SettingsActivity extends Activity {
                     }
                 });
             }
-        });
+        }, "voice-settings-load").start();
     }
 
     private void syncLocalToServer(final String[] at, final boolean quiet) {
-        JSONObject local = LocalSettings.load(this);
-        Request req;
-        try {
-            RequestBody rb = RequestBody.create(MediaType.parse("application/json; charset=utf-8"), local.toString());
-            req = new Request.Builder().url(at[0] + "/api/settings")
-                    .header("Authorization", "Bearer " + at[1])
-                    .header("Accept", "application/json").post(rb).build();
-        } catch (Exception e) {
-            msgView.setText("本机设置已保存，同步失败：" + VoiceApi.messageOf(e));
-            updateInputsEnabled();
-            return;
-        }
+        final String payload = LocalSettings.load(this).toString();
+        final String base = at[0];
+        final String token = at[1];
         saving = true;
         updateInputsEnabled();
         if (!quiet) msgView.setText("");
-        httpClient.newCall(req).enqueue(new Callback() {
-            @Override public void onFailure(Call call, java.io.IOException e) {
+        new Thread(new Runnable() {
+            @Override public void run() {
+                VoiceHttp.Resp resp = null;
+                Exception err = null;
+                try { resp = VoiceHttp.request("POST", base + "/api/settings", token, payload, 6000, 12000); }
+                catch (Exception e) { err = e; }
+                final VoiceHttp.Resp fr = resp;
+                final Exception fe = err;
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
                         if (isFinishing() || isDestroyed()) return;
                         saving = false;
-                        updateInputsEnabled();
-                        msgView.setText("本机设置已保存，同步失败：" + VoiceApi.messageOf(e));
-                    }
-                });
-            }
-            @Override public void onResponse(Call call, Response response) {
-                final String respBody = VoiceApi.readBody(response);
-                final int code = response.code();
-                try { response.close(); } catch (Exception ignored) {}
-                runOnUiThread(new Runnable() {
-                    @Override public void run() {
-                        if (isFinishing() || isDestroyed()) return;
-                        saving = false;
-                        if (code == 200) {
+                        if (fe != null) {
+                            updateInputsEnabled();
+                            msgView.setText("本机设置已保存，同步失败：" + VoiceApi.messageOf(fe));
+                            return;
+                        }
+                        if (fr.code == 200) {
                             try {
-                                JSONObject j = new JSONObject(respBody);
-                                JSONObject s = j.optJSONObject("settings");
-                                if (s != null) LocalSettings.save(SettingsActivity.this, s, false);
+                                JSONObject j = new JSONObject(fr.body);
+                                JSONObject stored = j.optJSONObject("settings");
+                                if (stored != null) LocalSettings.save(SettingsActivity.this, stored, false);
                                 applyPayload(j);
                                 loaded = true;
                                 updateInputsEnabled();
@@ -503,11 +484,11 @@ public class SettingsActivity extends Activity {
                             } catch (Exception ignored) {}
                         }
                         updateInputsEnabled();
-                        msgView.setText("本机设置已保存，同步失败：" + VoiceApi.apiErrorText(respBody, code));
+                        msgView.setText("本机设置已保存，同步失败：" + VoiceApi.apiErrorText(fr.body, fr.code));
                     }
                 });
             }
-        });
+        }, "voice-settings-sync").start();
     }
 
     private double parseNum(EditText input, String label, boolean integer) {
@@ -557,43 +538,34 @@ public class SettingsActivity extends Activity {
             msgView.setText("已保存在本机，配对后自动同步");
             return;
         }
-        Request req;
-        try {
-            RequestBody rb = RequestBody.create(MediaType.parse("application/json; charset=utf-8"), body.toString());
-            req = new Request.Builder().url(at[0] + "/api/settings")
-                    .header("Authorization", "Bearer " + at[1])
-                    .header("Accept", "application/json").post(rb).build();
-        } catch (Exception e) {
-            msgView.setText("保存失败：" + VoiceApi.messageOf(e));
-            return;
-        }
+        final String base = at[0];
+        final String token = at[1];
+        final String payload = body.toString();
         saving = true;
         updateInputsEnabled();
         msgView.setText("");
-        httpClient.newCall(req).enqueue(new Callback() {
-            @Override public void onFailure(Call call, java.io.IOException e) {
+        new Thread(new Runnable() {
+            @Override public void run() {
+                VoiceHttp.Resp resp = null;
+                Exception err = null;
+                try { resp = VoiceHttp.request("POST", base + "/api/settings", token, payload, 6000, 12000); }
+                catch (Exception e) { err = e; }
+                final VoiceHttp.Resp fr = resp;
+                final Exception fe = err;
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
                         if (isFinishing() || isDestroyed()) return;
                         saving = false;
-                        updateInputsEnabled();
-                        msgView.setText("已保存在本机，同步失败：" + VoiceApi.messageOf(e));
-                    }
-                });
-            }
-            @Override public void onResponse(Call call, Response response) {
-                final String respBody = VoiceApi.readBody(response);
-                final int code = response.code();
-                try { response.close(); } catch (Exception ignored) {}
-                runOnUiThread(new Runnable() {
-                    @Override public void run() {
-                        if (isFinishing() || isDestroyed()) return;
-                        saving = false;
-                        if (code == 200) {
+                        if (fe != null) {
+                            updateInputsEnabled();
+                            msgView.setText("已保存在本机，同步失败：" + VoiceApi.messageOf(fe));
+                            return;
+                        }
+                        if (fr.code == 200) {
                             try {
-                                JSONObject j = new JSONObject(respBody);
-                                JSONObject s = j.optJSONObject("settings");
-                                if (s != null) LocalSettings.save(SettingsActivity.this, s, false);
+                                JSONObject j = new JSONObject(fr.body);
+                                JSONObject stored = j.optJSONObject("settings");
+                                if (stored != null) LocalSettings.save(SettingsActivity.this, stored, false);
                                 applyPayload(j);
                                 loaded = true;
                                 updateInputsEnabled();
@@ -602,11 +574,11 @@ public class SettingsActivity extends Activity {
                             } catch (Exception ignored) {}
                         }
                         updateInputsEnabled();
-                        msgView.setText("已保存在本机，同步失败：" + VoiceApi.apiErrorText(respBody, code));
+                        msgView.setText("已保存在本机，同步失败：" + VoiceApi.apiErrorText(fr.body, fr.code));
                     }
                 });
             }
-        });
+        }, "voice-settings-save").start();
     }
 
     private void goBack() {

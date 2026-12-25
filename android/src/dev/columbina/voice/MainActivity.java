@@ -74,7 +74,7 @@ public class MainActivity extends Activity {
     private static final String PREF_LINK = "pairing_link";
     // 不内置任何服务器地址：必须通过扫码/粘贴完整配对链接指定自己的服务器
     private static final String DEFAULT_WS = "";
-    private static final String APP_VERSION = "0.6.13";
+    private static final String APP_VERSION = VoiceHttp.APP_VERSION;
     private static final int C_BG = 0xFFF7F5F0;
     private static final int C_INK = 0xFF132A3A;
     private static final int C_MUTED = 0xFF8A94A3;
@@ -381,38 +381,28 @@ public class MainActivity extends Activity {
         if (settingsSyncInFlight || !LocalSettings.isPending(this)) return;
         final String[] at = apiBaseAndToken();
         if (at == null) return;
-        JSONObject body = LocalSettings.load(this);
-        Request req;
-        try {
-            RequestBody rb = RequestBody.create(MediaType.parse("application/json; charset=utf-8"), body.toString());
-            req = new Request.Builder().url(at[0] + "/api/settings")
-                    .header("Authorization", "Bearer " + at[1])
-                    .header("Accept", "application/json").post(rb).build();
-        } catch (Exception e) {
-            return;
-        }
+        final String base = at[0];
+        final String token = at[1];
+        final String payload = LocalSettings.load(this).toString();
         settingsSyncInFlight = true;
-        httpClient.newCall(req).enqueue(new Callback() {
-            @Override public void onFailure(Call call, java.io.IOException e) {
-                runOnUiThread(new Runnable() {
-                    @Override public void run() { settingsSyncInFlight = false; }
-                });
-            }
-            @Override public void onResponse(Call call, Response response) {
-                final String resp = VoiceApi.readBody(response);
-                final int code = response.code();
-                try { response.close(); } catch (Exception ignored) {}
-                if (code == 200) {
-                    try {
-                        JSONObject s = new JSONObject(resp).optJSONObject("settings");
-                        if (s != null) LocalSettings.save(getApplicationContext(), s, false);
-                    } catch (Exception ignored) {}
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    VoiceHttp.Resp r = VoiceHttp.request("POST", base + "/api/settings", token, payload, 6000, 10000);
+                    if (r.code == 200) {
+                        try {
+                            JSONObject s = new JSONObject(r.body).optJSONObject("settings");
+                            if (s != null) LocalSettings.save(getApplicationContext(), s, false);
+                        } catch (Exception ignored) {}
+                    }
+                } catch (Exception ignored) {
+                } finally {
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() { settingsSyncInFlight = false; }
+                    });
                 }
-                runOnUiThread(new Runnable() {
-                    @Override public void run() { settingsSyncInFlight = false; }
-                });
             }
-        });
+        }, "voice-settings-sync").start();
     }
 
     /** 清掉旧版「哥伦比娅语音」通知渠道，避免系统通知设置里还残留旧名字。 */
@@ -932,13 +922,14 @@ public class MainActivity extends Activity {
             return;
         }
         chatInput.setText("");
-        sendChatViaHttp(text, 0);
+        sendChatViaHttp(text, "android-" + System.currentTimeMillis(), 0);
     }
 
-    private void sendChatViaHttp(final String text, final int attempt) {
+    private void sendChatViaHttp(final String text, final String msgId, final int attempt) {
         final String[] at = apiBaseAndToken();
         if (at == null) { chatStatusView.setText("还没有配对"); return; }
-        final String msgId = "android-" + System.currentTimeMillis();
+        final String base = at[0];
+        final String token = at[1];
         chatDraftActive = true;
         chatStatusView.setText(attempt == 0 ? "正在发送…" : "网络波动，重试中…");
         JSONObject body = new JSONObject();
@@ -947,48 +938,41 @@ public class MainActivity extends Activity {
             body.put("id", msgId);
             body.put("speak", false);
         } catch (Exception e) { chatDraftActive = false; chatStatusView.setText("发送失败：" + messageOf(e)); return; }
-        Request req;
-        try {
-            req = new Request.Builder().url(at[0] + "/api/chat")
-                    .header("Authorization", "Bearer " + at[1])
-                    .header("Accept", "application/json")
-                    .post(RequestBody.create(MediaType.parse("application/json; charset=utf-8"), body.toString()))
-                    .build();
-        } catch (Exception e) { chatDraftActive = false; chatStatusView.setText("发送失败：" + messageOf(e)); return; }
-        chatHttpClient.newCall(req).enqueue(new Callback() {
-            @Override public void onFailure(Call call, java.io.IOException e) {
+        final String payload = body.toString();
+        new Thread(new Runnable() {
+            @Override public void run() {
+                VoiceHttp.Resp resp = null;
+                Exception err = null;
+                try {
+                    resp = VoiceHttp.request("POST", base + "/api/chat", token, payload, 10000, 0);
+                } catch (Exception e) { err = e; }
+                final VoiceHttp.Resp fr = resp;
+                final Exception fe = err;
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
                         if (isFinishing() || isDestroyed()) return;
-                        if (attempt < 2) {
-                            chatDraftActive = true;
-                            chatStatusView.setText("网络波动，重试中…");
-                            uiHandler.postDelayed(new Runnable() {
-                                @Override public void run() {
-                                    if (!isFinishing() && !isDestroyed() && currentPage == 1 && chatDraftActive) {
-                                        sendChatViaHttp(text, attempt + 1);
+                        if (fe != null) {
+                            if (attempt < 2) {
+                                chatDraftActive = true;
+                                chatStatusView.setText("网络波动，重试中…");
+                                uiHandler.postDelayed(new Runnable() {
+                                    @Override public void run() {
+                                        if (!isFinishing() && !isDestroyed() && currentPage == 1 && chatDraftActive) {
+                                            sendChatViaHttp(text, msgId, attempt + 1);
+                                        }
                                     }
-                                }
-                            }, 700L * (attempt + 1));
+                                }, 700L * (attempt + 1));
+                                return;
+                            }
+                            chatDraftActive = false;
+                            chatStatusView.setText("发送失败：" + messageOf(fe) + "（点发送重试）");
+                            if (chatInput != null && chatInput.getText().toString().trim().isEmpty()) chatInput.setText(text);
+                            renderChat();
                             return;
                         }
-                        chatDraftActive = false;
-                        chatStatusView.setText("发送失败：" + messageOf(e) + "（点发送重试）");
-                        if (chatInput != null && chatInput.getText().toString().trim().isEmpty()) chatInput.setText(text);
-                        renderChat();
-                    }
-                });
-            }
-            @Override public void onResponse(Call call, Response response) {
-                final String respBody = VoiceApi.readBody(response);
-                final int code = response.code();
-                try { response.close(); } catch (Exception ignored) {}
-                runOnUiThread(new Runnable() {
-                    @Override public void run() {
-                        if (isFinishing() || isDestroyed()) return;
-                        if (code == 200) {
+                        if (fr.code == 200) {
                             try {
-                                JSONObject j = new JSONObject(respBody);
+                                JSONObject j = new JSONObject(fr.body);
                                 if (j.optBoolean("ok", false)) {
                                     chatDraftActive = false;
                                     chatStatusView.setText("");
@@ -1002,13 +986,13 @@ public class MainActivity extends Activity {
                             } catch (Exception ignored) {}
                         }
                         chatDraftActive = false;
-                        chatStatusView.setText("发送失败：" + apiErrorText(respBody, code) + "（点发送重试）");
+                        chatStatusView.setText("发送失败：" + apiErrorText(fr.body, fr.code) + "（点发送重试）");
                         if (chatInput != null && chatInput.getText().toString().trim().isEmpty()) chatInput.setText(text);
                         renderChat();
                     }
                 });
             }
-        });
+        }, "voice-chat-http").start();
     }
 
     private void showUnpairedDialog() {
@@ -1349,42 +1333,19 @@ public class MainActivity extends Activity {
         }
         final int liveRevAtStart = chatLiveRevision;
         if (userAction) chatStatusView.setText("加载中…");
-        Request req;
-        try {
-            req = new Request.Builder().url(at[0] + "/api/history").header("Authorization", "Bearer " + at[1]).header("Accept", "application/json").get().build();
-        } catch (Exception e) {
-            chatStatusView.setText("配对地址无效");
-            return;
-        }
-        httpClient.newCall(req).enqueue(new Callback() {
-            @Override public void onFailure(Call call, java.io.IOException e) {
-                runOnUiThread(new Runnable() {
-                    @Override public void run() {
-                        if (isFinishing() || isDestroyed() || seq != chatRequestSeq) return;
-                        if (attempt < 1) {
-                            if (userAction) chatStatusView.setText("网络波动，重试中…");
-                            uiHandler.postDelayed(new Runnable() {
-                                @Override public void run() {
-                                    if (!isFinishing() && !isDestroyed() && currentPage == 1 && seq == chatRequestSeq) {
-                                        refreshChatHistory(userAction, attempt + 1);
-                                    }
-                                }
-                            }, 450);
-                            return;
-                        }
-                        if (userAction) chatStatusView.setText("读取失败：" + messageOf(e));
-                        else if (!chatLoaded) chatStatusView.setText("读取失败：" + messageOf(e));
-                        if (!chatLoaded) renderChat();
-                    }
-                });
-            }
-            @Override public void onResponse(Call call, Response response) {
-                String body = "";
-                int code = response.code();
-                try { body = response.body() == null ? "" : response.body().string(); } catch (Exception ignored) {}
-                try { response.close(); } catch (Exception ignored) {}
-                final String respBody = body;
-                final int respCode = code;
+        final String base = at[0];
+        final String token = at[1];
+        new Thread(new Runnable() {
+            @Override public void run() {
+                VoiceHttp.Resp resp = null;
+                Exception err = null;
+                try {
+                    resp = VoiceHttp.request("GET", base + "/api/history", token, null, 8000, 15000);
+                } catch (Exception e) { err = e; }
+                final VoiceHttp.Resp fr = resp;
+                final Exception fe = err;
+                final int respCode = fr == null ? 0 : fr.code;
+                final String respBody = fr == null ? "" : fr.body;
                 final List<ChatItem> parsed = new ArrayList<>();
                 boolean ok = false;
                 if (respCode == 200) {
@@ -1409,6 +1370,23 @@ public class MainActivity extends Activity {
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
                         if (isFinishing() || isDestroyed() || seq != chatRequestSeq) return;
+                        if (fe != null) {
+                            if (attempt < 1) {
+                                if (userAction) chatStatusView.setText("网络波动，重试中…");
+                                uiHandler.postDelayed(new Runnable() {
+                                    @Override public void run() {
+                                        if (!isFinishing() && !isDestroyed() && currentPage == 1 && seq == chatRequestSeq) {
+                                            refreshChatHistory(userAction, attempt + 1);
+                                        }
+                                    }
+                                }, 450);
+                                return;
+                            }
+                            if (userAction) chatStatusView.setText("读取失败：" + messageOf(fe));
+                            else if (!chatLoaded) chatStatusView.setText("读取失败：" + messageOf(fe));
+                            if (!chatLoaded) renderChat();
+                            return;
+                        }
                         if (chatLiveRevision != liveRevAtStart) return;
                         if (chatDraftActive && !userAction) return;
                         if (!good) {
@@ -1433,7 +1411,7 @@ public class MainActivity extends Activity {
                     }
                 });
             }
-        });
+        }, "voice-history").start();
     }
 
     private void handleChatEvent(String raw) {
