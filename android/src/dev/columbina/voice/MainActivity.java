@@ -202,6 +202,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        VoiceHttp.init(getApplicationContext());
         AppProfile.ensureDefaults(this);
         cleanupLegacyNotificationChannels();
         try {
@@ -1611,8 +1612,83 @@ public class MainActivity extends Activity {
         settingsCard.addView(hintText("›", 22, C_MUTED));
         addToLinear(content, settingsCard, 12);
 
+        LinearLayout diagCard = new LinearLayout(this);
+        diagCard.setOrientation(LinearLayout.HORIZONTAL);
+        diagCard.setGravity(Gravity.CENTER_VERTICAL);
+        diagCard.setPadding(dp(18), dp(16), dp(18), dp(16));
+        diagCard.setBackground(new RippleDrawable(ColorStateList.valueOf(0x14132A3A), strokeBackground(Color.WHITE, 18, C_LINE, 1), null));
+        diagCard.setClickable(true);
+        diagCard.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { runNetDiag(); }
+        });
+        diagCard.addView(titleText("网络诊断", 15, C_INK, true), new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        diagCard.addView(hintText("›", 22, C_MUTED));
+        addToLinear(content, diagCard, 12);
+
         refreshPersonalInfo();
         return outer;
+    }
+
+    private void runNetDiag() {
+        final String[] at = apiBaseAndToken();
+        final String base = at == null ? null : at[0];
+        final String token = at == null ? null : at[1];
+        toast("正在诊断…");
+        new Thread(new Runnable() {
+            @Override public void run() {
+                final String report = NetDiag.run(getApplicationContext(), base, token) + "\n" + probeWebView(base);
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        if (isFinishing() || isDestroyed()) return;
+                        try {
+                            android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                            if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("网络诊断", report));
+                            toast("诊断结果已复制");
+                        } catch (Exception ignored) {}
+                        AppDialog.show(MainActivity.this, "网络诊断", report, "知道了", null, null);
+                    }
+                });
+            }
+        }, "voice-net-diag").start();
+    }
+
+    /** 对照测试：系统 WebView（Chromium 网络栈）能否加载同一个 HTTPS 地址。 */
+    private String probeWebView(final String base) {
+        if (base == null || base.isEmpty()) return "WebView：未配对";
+        final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+        final String[] out = new String[]{"WebView 加载：超时"};
+        runOnUiThread(new Runnable() {
+            @Override public void run() {
+                if (isFinishing() || isDestroyed()) { latch.countDown(); return; }
+                try {
+                    final android.webkit.WebView wv = new android.webkit.WebView(MainActivity.this);
+                    wv.getSettings().setJavaScriptEnabled(false);
+                    wv.setWebViewClient(new android.webkit.WebViewClient() {
+                        @Override public void onPageFinished(final android.webkit.WebView view, String url) {
+                            out[0] = "WebView 加载：OK " + url;
+                            latch.countDown();
+                            view.postDelayed(new Runnable() {
+                                @Override public void run() {
+                                    try { view.stopLoading(); view.destroy(); } catch (Exception ignored) {}
+                                }
+                            }, 800);
+                        }
+                        @Override public void onReceivedError(android.webkit.WebView view, android.webkit.WebResourceRequest request, android.webkit.WebResourceError error) {
+                            if (request == null || request.isForMainFrame()) {
+                                out[0] = "WebView 加载：失败 " + error.getErrorCode() + " " + error.getDescription();
+                                latch.countDown();
+                            }
+                        }
+                    });
+                    wv.loadUrl(base + "/api/health");
+                } catch (Throwable e) {
+                    out[0] = "WebView 加载：失败 " + e.getClass().getSimpleName() + " " + e.getMessage();
+                    latch.countDown();
+                }
+            }
+        });
+        try { latch.await(12, TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
+        return out[0];
     }
 
     private void openProfileEdit() {

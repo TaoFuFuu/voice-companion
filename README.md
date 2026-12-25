@@ -3,8 +3,8 @@
 声伴是一套手机 ↔ 电脑的远程语音/文字伙伴套件：**DSH 设置页插件「声伴」**（本仓库根目录，包名 `dsh-voice-panel`）+ **本机语音服务**（`server/`）+ **Android 原生 App「声伴」**（`android/`）。手机可以通过一台有公网 IP 的服务器做中转（服务器提供 HTTPS 反向代理，本机用 SSH 反向隧道把语音服务端口送过去）或局域网访问电脑上的语音服务；通话支持语音识别、大模型回复、TTS 合成与克隆音色，未通话时也能纯文字聊天且不触发 TTS。
 
 - GitHub 仓库：<https://github.com/TaoFuFuu/voice-companion>
-- 最新 Release：<https://github.com/TaoFuFuu/voice-companion/releases/tag/v0.7.0>
-- 最新 APK：`voice-companion-android.apk`（**v0.7.0 / versionCode 23**，约 469 KB，`dev.voicecompanion.app`，应用名「声伴」，minSdk 26 / targetSdk 34）。SHA-256：`673ABBC580E7935628701BB5123F38CC1622ACC9F7CB1900297E76D8B7A68FE7`
+- 最新 Release：<https://github.com/TaoFuFuu/voice-companion/releases/tag/v0.8.0>
+- 最新 APK：`voice-companion-android.apk`（**v0.8.0 / versionCode 26**，约 469 KB，`dev.voicecompanion.app`，应用名「声伴」，minSdk 26 / targetSdk 34）。SHA-256：`235DDB92BFC2C8D4FF3EB717176BDBFCA689719D1951ACADA154FD6ED6CD80D3`
 
 > 首次使用请先看下面的「快速开始」。旧版「哥伦比娅语音」（包名 `dev.columbina.voice`）和新包名不同，如果手机上还有旧版，请先卸载旧版再安装「声伴」；服务器端的 `data/config.json`、语音策略、克隆音色和对话历史不受影响。
 
@@ -27,7 +27,7 @@
    - 按 DSH 插件安装约定同步 lockfile，往 `profiles/desktop/cordis.patch.yml` 末尾追加一行注释触发重组（或重启 DSH）。
    - 本插件不依赖 `@deepseek-ai/dsh-*` 宿主包，兼容 DSH 0.3.0-rc.4（React 19 客户端）。
 3. **打开设置页**：DSH → 设置 → 左侧「声伴」。在面板里点「启动语音服务」、查看状态/日志/云端接口配置、二维码和克隆音色入口。
-4. **安装 APK**：从 [Releases](https://github.com/TaoFuFuu/voice-companion/releases/tag/v0.7.0) 下载 `voice-companion-android.apk` 安装。手机和电脑无需同一 Wi-Fi（走公网中转时）；电脑端服务必须开启。
+4. **安装 APK**：从 [Releases](https://github.com/TaoFuFuu/voice-companion/releases/tag/v0.8.0) 下载 `voice-companion-android.apk` 安装。手机和电脑无需同一 Wi-Fi（走公网中转时）；电脑端服务必须开启。
 5. **配对**：手机 App → 通话页 →「扫一扫配对」扫 DSH 面板里的二维码（或手动粘贴配对链接）。配对链接含 token，请勿公开分享。配对信息保存在手机本机，退出 App/重启后仍保留。
 
 ## DSH 插件「声伴」使用说明
@@ -69,7 +69,12 @@
 
 ## 更新日志（Changelog / 日志）
 
-### v0.7.0（2026-12-25，当前版本）
+### v0.8.0（2026-12-25，当前版本）
+- **Android 非通话 HTTP 全部改走系统 WebView（Chromium 网络栈）**：历史记录、文字聊天、设置读写与同步、当前音色、克隆音色上传通过隐藏的 WebView + 同源 `fetch` 完成（`WebBridge.java` / `VoiceHttp.java`），TLS 指纹与手机浏览器一致。
+- 根因：部分移动网络/宽带对 Android 默认 Conscrypt TLS 握手下发 RST（阿里云抓包见 TCP 到达、ClientHello 后出现 TTL 59/55 的注入 RST，Caddy 来不及回 ServerHello；换现代套件也失败）；系统 WebView 实测可正常加载同一 HTTPS 地址，因此改用它做 HTTP 传输。
+- 服务端 `POST /api/chat` 保留按消息 id 幂等去重；版本号 0.8.0 / versionCode 26。
+
+### v0.7.0（2026-12-25）
 - **Android 非通话 HTTP 改用系统 HttpURLConnection**：历史记录、文字聊天、设置读写与同步、当前音色、克隆上传全部走 Android 平台网络栈（与手机浏览器一致），只有通话 WebSocket 保留 OkHttp；解决手机端 OkHttp 请求到不了中转、读取/发送失败的问题。
 - 服务端 `POST /api/chat` 按消息 id 幂等去重：客户端重试复用同一任务与结果，不重复发消息或回复；5 分钟过期。
 - 版本号 0.7.0 / versionCode 23。

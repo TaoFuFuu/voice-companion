@@ -157,6 +157,7 @@ public class SettingsActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        VoiceHttp.init(getApplicationContext());
         try {
             getWindow().setStatusBarColor(C_BG);
             getWindow().setNavigationBarColor(Color.WHITE);
