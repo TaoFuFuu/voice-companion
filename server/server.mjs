@@ -244,6 +244,10 @@ const server = http.createServer(async (req, res) => {
         if (firstKey && firstKey !== id) httpChatJobs.delete(firstKey)
       }
     }
+    if (body?.async === true) {
+      // 异步发送：立即返回，客户端通过拉取历史看到用户消息与后续回复，避免长回复期间一直“发送中”
+      return sendJson(res, 200, { ok: true, id, accepted: true, speak: false })
+    }
     const out = await job
     return sendJson(res, out.status, out.body)
   }

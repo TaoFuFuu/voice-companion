@@ -938,14 +938,27 @@ public class MainActivity extends Activity {
             body.put("text", text);
             body.put("id", msgId);
             body.put("speak", false);
+            body.put("async", true);
         } catch (Exception e) { chatDraftActive = false; chatStatusView.setText("发送失败：" + messageOf(e)); return; }
         final String payload = body.toString();
+        // 兜底：即使 POST 响应返回慢，也在短时间内解除“发送中”并靠历史轮询显示消息与回复
+        uiHandler.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (isFinishing() || isDestroyed() || currentPage != 1) return;
+                if (chatDraftActive) {
+                    chatDraftActive = false;
+                    chatStatusView.setText("已发送，等待回复…");
+                    startChatPolling();
+                    refreshChatHistory(false);
+                }
+            }
+        }, 2500L);
         new Thread(new Runnable() {
             @Override public void run() {
                 VoiceHttp.Resp resp = null;
                 Exception err = null;
                 try {
-                    resp = VoiceHttp.request("POST", base + "/api/chat", token, payload, 10000, 0);
+                    resp = VoiceHttp.request("POST", base + "/api/chat", token, payload, 10000, 15000);
                 } catch (Exception e) { err = e; }
                 final VoiceHttp.Resp fr = resp;
                 final Exception fe = err;

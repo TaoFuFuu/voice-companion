@@ -3,8 +3,8 @@
 声伴是一套手机 ↔ 电脑的远程语音/文字伙伴套件：**DSH 设置页插件「声伴」**（本仓库根目录，包名 `dsh-voice-panel`）+ **本机语音服务**（`server/`）+ **Android 原生 App「声伴」**（`android/`）。手机可以通过一台有公网 IP 的服务器做中转（服务器提供 HTTPS 反向代理，本机用 SSH 反向隧道把语音服务端口送过去）或局域网访问电脑上的语音服务；通话支持语音识别、大模型回复、TTS 合成与克隆音色，未通话时也能纯文字聊天且不触发 TTS。
 
 - GitHub 仓库：<https://github.com/TaoFuFuu/voice-companion>
-- 最新 Release：<https://github.com/TaoFuFuu/voice-companion/releases/tag/v0.9.0>
-- 最新 APK：`voice-companion-android.apk`（**v0.9.0 / versionCode 27**，约 469 KB，`dev.voicecompanion.app`，应用名「声伴」，minSdk 26 / targetSdk 34）。SHA-256：`B37E0343D380920C5ABAE8B9A82EF2CBDA5BD5D49E57512757F09DEE7B5B4272`
+- 最新 Release：<https://github.com/TaoFuFuu/voice-companion/releases/tag/v0.9.1>
+- 最新 APK：`voice-companion-android.apk`（**v0.9.1 / versionCode 28**，约 469 KB，`dev.voicecompanion.app`，应用名「声伴」，minSdk 26 / targetSdk 34）。SHA-256：`22E3931D58B353D640D3D30BE684FF27AB33167F0FAF447504E75CA22A60A973`
 
 > 首次使用请先看下面的「快速开始」。旧版「哥伦比娅语音」（包名 `dev.columbina.voice`）和新包名不同，如果手机上还有旧版，请先卸载旧版再安装「声伴」；服务器端的 `data/config.json`、语音策略、克隆音色和对话历史不受影响。
 
@@ -27,7 +27,7 @@
    - 按 DSH 插件安装约定同步 lockfile，往 `profiles/desktop/cordis.patch.yml` 末尾追加一行注释触发重组（或重启 DSH）。
    - 本插件不依赖 `@deepseek-ai/dsh-*` 宿主包，兼容 DSH 0.3.0-rc.4（React 19 客户端）。
 3. **打开设置页**：DSH → 设置 → 左侧「声伴」。在面板里点「启动语音服务」、查看状态/日志/云端接口配置、二维码和克隆音色入口。
-4. **安装 APK**：从 [Releases](https://github.com/TaoFuFuu/voice-companion/releases/tag/v0.9.0) 下载 `voice-companion-android.apk` 安装。手机和电脑无需同一 Wi-Fi（走公网中转时）；电脑端服务必须开启。
+4. **安装 APK**：从 [Releases](https://github.com/TaoFuFuu/voice-companion/releases/tag/v0.9.1) 下载 `voice-companion-android.apk` 安装。手机和电脑无需同一 Wi-Fi（走公网中转时）；电脑端服务必须开启。
 5. **配对**：手机 App → 通话页 →「扫一扫配对」扫 DSH 面板里的二维码（或手动粘贴配对链接）。配对链接含 token，请勿公开分享。配对信息保存在手机本机，退出 App/重启后仍保留。
 
 ## DSH 插件「声伴」使用说明
@@ -69,7 +69,12 @@
 
 ## 更新日志（Changelog / 日志）
 
-### v0.9.0（2026-12-25，当前版本）
+### v0.9.1（2026-12-25，当前版本）
+- **修复文字发送后一直显示「正在发送…」**：服务端 `POST /api/chat` 支持 `async:true`，立即返回 `{ok:true,accepted:true}`，后台继续生成回复；App 发送时启用异步模式，解除“发送中”并靠历史轮询（4 秒）显示已发消息与回复；另加 2.5 秒兜底解除发送锁，避免 POST 响应慢时卡住。
+- 同步修复 App 内版本号显示（0.9.0 构建时内部常量未同步的问题一并修正为 0.9.1）。
+- 版本号 0.9.1 / versionCode 28。
+
+### v0.9.0（2026-12-25）
 - **通话 WebSocket 也改走系统 WebView（Chromium 网络栈）**：新增 `WebCallSocket.java`，在隐藏 WebView 里用 JS `WebSocket` 建立 `wss://.../ws`，文本 JSON 事件和麦克风 PCM 二进制帧（Base64 → ArrayBuffer）双向桥接；语音通话/锁屏/通知栏/闭麦逻辑不变。
 - 至此 App 的全部网络请求（非通话 HTTP 与通话 WebSocket）都不再使用会被中间设备注入 RST 的 Conscrypt TLS；OkHttp 仅保留源码依赖，不再参与实际连接。
 - 版本号 0.9.0 / versionCode 27。
