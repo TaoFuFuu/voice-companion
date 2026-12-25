@@ -63,6 +63,17 @@ const STATIC_ALLOW = new Map([
 const store = new HistoryStore(DATA_DIR, { maxStored: getConfig().limits.maxHistoryStored || 600 })
 const httpChatJobs = new Map()
 let appUpdateCache = null
+function cmpVer(a, b) {
+  try {
+    const pa = String(a || '').replace(/^v/i, '').split('.').map((x) => parseInt(x, 10) || 0)
+    const pb = String(b || '').replace(/^v/i, '').split('.').map((x) => parseInt(x, 10) || 0)
+    for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+      const d = (pa[i] || 0) - (pb[i] || 0)
+      if (d) return d > 0 ? 1 : -1
+    }
+  } catch {}
+  return 0
+}
 
 function tokenEq(a, b) {
   const x = Buffer.from(String(a || '')), y = Buffer.from(String(b || ''))
@@ -223,6 +234,16 @@ const server = http.createServer(async (req, res) => {
         try {
           const f = join(DATA_DIR, 'app-update.json')
           if (existsSync(f)) data = JSON.parse(readFileSync(f, 'utf8'))
+        } catch {}
+      } else {
+        try {
+          const f = join(DATA_DIR, 'app-update.json')
+          if (existsSync(f)) {
+            const local = JSON.parse(readFileSync(f, 'utf8'))
+            if (local?.latestVersion && cmpVer(local.latestVersion, data.latestVersion) > 0) {
+              data = { ...data, ...local }
+            }
+          }
         } catch {}
       }
       if (data) appUpdateCache = { at: now, ...data }
