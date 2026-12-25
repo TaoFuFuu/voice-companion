@@ -3,8 +3,8 @@
 声伴是一套手机 ↔ 电脑的远程语音/文字伙伴套件：**DSH 设置页插件「声伴」**（本仓库根目录，包名 `dsh-voice-panel`）+ **本机语音服务**（`server/`）+ **Android 原生 App「声伴」**（`android/`）。手机可以通过一台有公网 IP 的服务器做中转（服务器提供 HTTPS 反向代理，本机用 SSH 反向隧道把语音服务端口送过去）或局域网访问电脑上的语音服务；通话支持语音识别、大模型回复、TTS 合成与克隆音色，未通话时也能纯文字聊天且不触发 TTS。
 
 - GitHub 仓库：<https://github.com/TaoFuFuu/voice-companion>
-- 最新 Release：<https://github.com/TaoFuFuu/voice-companion/releases/tag/v0.9.1>
-- 最新 APK：`voice-companion-android.apk`（**v0.9.1 / versionCode 28**，约 469 KB，`dev.voicecompanion.app`，应用名「声伴」，minSdk 26 / targetSdk 34）。SHA-256：`22E3931D58B353D640D3D30BE684FF27AB33167F0FAF447504E75CA22A60A973`
+- 最新 Release：<https://github.com/TaoFuFuu/voice-companion/releases/tag/v1.0.0>
+- 最新 APK：`voice-companion-android.apk`（**v1.0.0 / versionCode 32**，约 485 KB，`dev.voicecompanion.app`，应用名「声伴」，minSdk 26 / targetSdk 34）。SHA-256：`85A1A27B6EF2AB0876770F4D8AA55F4C61533CCB8E0D1D561A0E3DC6365D28CC`
 
 > 首次使用请先看下面的「快速开始」。旧版「哥伦比娅语音」（包名 `dev.columbina.voice`）和新包名不同，如果手机上还有旧版，请先卸载旧版再安装「声伴」；服务器端的 `data/config.json`、语音策略、克隆音色和对话历史不受影响。
 
@@ -27,7 +27,7 @@
    - 按 DSH 插件安装约定同步 lockfile，往 `profiles/desktop/cordis.patch.yml` 末尾追加一行注释触发重组（或重启 DSH）。
    - 本插件不依赖 `@deepseek-ai/dsh-*` 宿主包，兼容 DSH 0.3.0-rc.4（React 19 客户端）。
 3. **打开设置页**：DSH → 设置 → 左侧「声伴」。在面板里点「启动语音服务」、查看状态/日志/云端接口配置、二维码和克隆音色入口。
-4. **安装 APK**：从 [Releases](https://github.com/TaoFuFuu/voice-companion/releases/tag/v0.9.1) 下载 `voice-companion-android.apk` 安装。手机和电脑无需同一 Wi-Fi（走公网中转时）；电脑端服务必须开启。
+4. **安装 APK**：从 [Releases](https://github.com/TaoFuFuu/voice-companion/releases/tag/v1.0.0) 下载 `voice-companion-android.apk` 安装。手机和电脑无需同一 Wi-Fi（走公网中转时）；电脑端服务必须开启。
 5. **配对**：手机 App → 通话页 →「扫一扫配对」扫 DSH 面板里的二维码（或手动粘贴配对链接）。配对链接含 token，请勿公开分享。配对信息保存在手机本机，退出 App/重启后仍保留。
 
 ## DSH 插件「声伴」使用说明
@@ -69,7 +69,14 @@
 
 ## 更新日志（Changelog / 日志）
 
-### v0.9.1（2026-12-25，当前版本）
+### v1.0.0（2026-12-25，正式版）
+- **1.0.0 正式版**：整合 v0.8.0 的非通话 HTTP 走系统 WebView（Chromium 网络栈）与 v0.9.0 的通话 WebSocket 走 WebView，App 全部网络请求都不再依赖会被部分网络设备注入 RST 的 Conscrypt TLS。
+- **自动检测麦克风/播放设备并支持手动选择**：「我的 → 声音设备（输入 / 输出）」可查看当前输入/输出设备列表；自动优先级蓝牙耳机 SCO > 有线耳麦 > USB 耳麦 > 手机麦克风；支持切换输入设备与输出设备（含自动/手动），保存后通话中约 1 秒生效；输出设备通过 MediaPlayer 首选设备生效，蓝牙耳机自动建立 SCO 通话通道。
+- **设置页自动检查更新**：打开「我的 → 设置」自动请求服务端 `GET /api/app/version`，与当前版本比较并显示已是最新或发现新版本，可一键打开下载链接；服务端从 GitHub 最新 Release 读取版本/说明/APK 地址，5 分钟缓存，失败时回退 `data/app-update.json`。
+- **全量检查与修复**：文字发送使用服务端 `async:true` 立即返回 + 历史轮询，避免长回复时卡在「正在发送…」；通话麦克风音源探测只做一轮并锁定音源，避免长时间沉默反复切麦；VAD 对短句更宽容（生产配置 vadThreshold 0.015 / minSpeechMs 80 / silenceMs 700）；修复 WebBridge 首次加载页面就发请求的竞态、WebCallSocket 重连复用页面回调问题；设置/克隆页面 HTTP 全部走 WebBridge。
+- 版本号 1.0.0 / versionCode 32。
+
+### v0.9.1（2026-12-25）
 - **修复文字发送后一直显示「正在发送…」**：服务端 `POST /api/chat` 支持 `async:true`，立即返回 `{ok:true,accepted:true}`，后台继续生成回复；App 发送时启用异步模式，解除“发送中”并靠历史轮询（4 秒）显示已发消息与回复；另加 2.5 秒兜底解除发送锁，避免 POST 响应慢时卡住。
 - 同步修复 App 内版本号显示（0.9.0 构建时内部常量未同步的问题一并修正为 0.9.1）。
 - 版本号 0.9.1 / versionCode 28。

@@ -8,7 +8,7 @@ import android.content.Context;
  * 避免 OkHttp 3.14 在部分手机系统/网络上的 TLS/连接兼容问题。语音通话的 WebSocket 仍由 OkHttp 负责。
  */
 final class VoiceHttp {
-    static final String APP_VERSION = "0.9.1";
+    static final String APP_VERSION = "1.0.0";
     static final String USER_AGENT = "VoiceCompanion-Android/" + APP_VERSION;
 
     static final class Resp {

@@ -12,7 +12,9 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.media.AudioAttributes;
+import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
+import android.media.AudioManager;
 import android.media.AudioRecord;
 import android.media.MediaPlayer;
 import android.media.MediaRecorder;
@@ -509,6 +511,18 @@ public class VoiceCallService extends Service {
         int minBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
         int bufSize = Math.max(minBuf > 0 ? minBuf : 6400, 6400);
         AudioRecord rec = null;
+        final int[] sources = { MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC, MediaRecorder.AudioSource.VOICE_COMMUNICATION };
+        int srcIdx = 0;
+        int trialsUsed = 0;
+        boolean sourceLocked = false;
+        int zeroRun = 0;
+        final AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+        MicRouter.prepareRoute(am, VoiceCallService.this);
+        int chosenId = Integer.MIN_VALUE;
+        String chosenDesc = "default";
+        int chosenOutId = Integer.MIN_VALUE;
+        AudioDeviceInfo chosenDev = null;
+        long lastRouteCheck = 0;
         try {
             byte[] buf = new byte[640]; // 20ms @ 16k mono PCM16
             while (micRunning && sRunning) {
@@ -523,27 +537,64 @@ public class VoiceCallService extends Service {
                     try { Thread.sleep(50); } catch (InterruptedException e) { break; }
                     continue;
                 }
-                if (rec == null) {
-                    try {
-                        rec = new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, SAMPLE_RATE,
-                                AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufSize);
-                    } catch (Exception ignored) {}
-                    if (rec == null || rec.getState() != AudioRecord.STATE_INITIALIZED) {
-                        if (rec != null) { try { rec.release(); } catch (Exception ignored) {} }
-                        rec = new AudioRecord(MediaRecorder.AudioSource.MIC, SAMPLE_RATE,
-                                AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufSize);
+                long routeNow = System.currentTimeMillis();
+                if (routeNow - lastRouteCheck >= 1000) {
+                    lastRouteCheck = routeNow;
+                    MicRouter.prepareRoute(am, VoiceCallService.this);
+                    AudioDeviceInfo pick = MicRouter.preferredInput(am, VoiceCallService.this);
+                    int pickId = pick == null ? -1 : pick.getId();
+                    if (pickId != chosenId) {
+                        chosenId = pickId;
+                        chosenDev = pick;
+                        chosenDesc = MicRouter.describe(pick);
+                        if (rec != null) {
+                            // 耳机插入/拔出或蓝牙耳机接通/断开：重建 AudioRecord 切到当前最佳输入
+                            if (recorder == rec) recorder = null;
+                            try { rec.stop(); } catch (Exception ignored) {}
+                            try { rec.release(); } catch (Exception ignored) {}
+                            rec = null;
+                            zeroRun = 0;
+                        }
                     }
-                    if (rec.getState() != AudioRecord.STATE_INITIALIZED) {
-                        final AudioRecord bad = rec;
-                        rec = null;
+                    AudioDeviceInfo outPick = MicRouter.preferredOutput(am, VoiceCallService.this);
+                    int outPickId = outPick == null ? -1 : outPick.getId();
+                    if (outPickId != chosenOutId) {
+                        chosenOutId = outPickId;
+                        MediaPlayer mp = player;
+                        if (mp != null && outPick != null) {
+                            try { mp.setPreferredDevice(outPick); } catch (Exception ignored) {}
+                        }
+                    }
+                }
+                if (rec == null) {
+                    AudioRecord cand = null;
+                    for (int tries = 0; tries < sources.length; tries++) {
+                        int idx = (srcIdx + tries) % sources.length;
+                        AudioRecord tmp = null;
+                        try {
+                            tmp = new AudioRecord(sources[idx], SAMPLE_RATE,
+                                    AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufSize);
+                        } catch (Exception ignored) {}
+                        if (tmp != null && tmp.getState() == AudioRecord.STATE_INITIALIZED) {
+                            cand = tmp;
+                            srcIdx = idx;
+                            break;
+                        }
+                        if (tmp != null) { try { tmp.release(); } catch (Exception ignored) {} }
+                    }
+                    if (cand == null) {
                         mainHandler.post(new Runnable() {
                             @Override public void run() {
-                                try { bad.release(); } catch (Exception ignored) {}
                                 updateStatus("麦克风初始化失败（可能被其它应用占用）", false);
                                 shutdown("麦克风不可用", false);
                             }
                         });
                         return;
+                    }
+                    rec = cand;
+                    zeroRun = 0;
+                    if (chosenDev != null) {
+                        try { rec.setPreferredDevice(chosenDev); } catch (Exception ignored) {}
                     }
                     recorder = rec;
                     rec.startRecording();
@@ -556,6 +607,41 @@ public class VoiceCallService extends Service {
                     continue;
                 }
                 if (sMuted) continue; // 读取途中刚好闭麦，丢弃这一小块
+                int samples = n / 2;
+                double rms = 0;
+                for (int i = 0; i < samples; i++) {
+                    int v = (short) ((buf[i * 2] & 0xff) | (buf[i * 2 + 1] << 8));
+                    double s = v / 32768.0;
+                    rms += s * s;
+                }
+                if (samples > 0) rms = Math.sqrt(rms / samples);
+                if (rms > 0.0) {
+                    sourceLocked = true;
+                    zeroRun = 0;
+                } else if (!sourceLocked) {
+                    zeroRun++;
+                    // 只在开机阶段试音源（最多 3 次）；一旦听到任何非零采样就锁定，不再因为长时间沉默来回切麦
+                    if (zeroRun >= 75) {
+                        zeroRun = 0;
+                        int nextIdx = -1;
+                        if (trialsUsed < sources.length - 1) {
+                            trialsUsed++;
+                            nextIdx = (srcIdx + 1) % sources.length;
+                        } else if (srcIdx != 1) {
+                            // 三个音源全是数字零：固定回退到 MIC，之后不再循环切换
+                            nextIdx = 1;
+                            trialsUsed = sources.length;
+                        }
+                        if (nextIdx >= 0 && nextIdx != srcIdx) {
+                            srcIdx = nextIdx;
+                            if (recorder == rec) recorder = null;
+                            try { rec.stop(); } catch (Exception ignored) {}
+                            try { rec.release(); } catch (Exception ignored) {}
+                            rec = null;
+                            continue;
+                        }
+                    }
+                }
                 WebCallSocket ws = webSocket;
                 if (callStarted && authed && ws != null && !sMuted) {
                     try { ws.sendBinary(buf, n); } catch (Exception ignored) {}
@@ -570,6 +656,7 @@ public class VoiceCallService extends Service {
                 }
             });
         } finally {
+            MicRouter.cleanup(am);
             if (rec != null) {
                 if (recorder == rec) recorder = null;
                 try { rec.stop(); } catch (Exception ignored) {}
@@ -593,6 +680,12 @@ public class VoiceCallService extends Service {
                     .setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build());
+            try {
+                AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+                MicRouter.prepareRoute(am, VoiceCallService.this);
+                AudioDeviceInfo outPick = MicRouter.preferredOutput(am, VoiceCallService.this);
+                if (outPick != null) mp.setPreferredDevice(outPick);
+            } catch (Exception ignored) {}
             mp.setDataSource(tmpAudioFile.getAbsolutePath());
             mp.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
                 @Override public void onCompletion(MediaPlayer m) {

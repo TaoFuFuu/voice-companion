@@ -3,7 +3,7 @@
 // 独立运行，不改 DSH profile；数据都在 F:\dsh\voice\data。
 import http from 'node:http'
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
 import { extname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { WebSocketServer } from 'ws'
@@ -20,6 +20,12 @@ import { uploadVoiceClone } from './lib/voice-clone.mjs'
 
 const LOG_DIR = join(DATA_DIR, '..', 'logs')
 try { if (!existsSync(LOG_DIR)) mkdirSync(LOG_DIR, { recursive: true }) } catch {}
+
+const wsDebugEnabled = process.env.VOICE_DEBUG === '1'
+function wsDebug(...args) {
+  if (!wsDebugEnabled) return
+  try { appendFileSync(join(LOG_DIR, 'ws-debug.log'), `[${new Date().toISOString()}] ${args.join(' ')}\n`) } catch {}
+}
 
 function log(...args) {
   const line = `[${new Date().toISOString()}] ` + args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))).join(' ')
@@ -56,6 +62,7 @@ const STATIC_ALLOW = new Map([
 
 const store = new HistoryStore(DATA_DIR, { maxStored: getConfig().limits.maxHistoryStored || 600 })
 const httpChatJobs = new Map()
+let appUpdateCache = null
 
 function tokenEq(a, b) {
   const x = Buffer.from(String(a || '')), y = Buffer.from(String(b || ''))
@@ -188,6 +195,41 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { ok: true, service: 'columbina-voice', now: new Date().toISOString() })
   }
   const c = getConfig()
+  if (pathname === '/api/app/version') {
+    if (!checkHttpAuth(req, u)) return sendJson(res, 401, { ok: false, error: 'unauthorized' })
+    const now = Date.now()
+    if (!appUpdateCache || now - appUpdateCache.at > 5 * 60 * 1000) {
+      let data = null
+      try {
+        const r = await fetch('https://api.github.com/repos/TaoFuFuu/voice-companion/releases/latest', {
+          headers: { 'User-Agent': 'voice-companion', Accept: 'application/vnd.github+json' },
+          signal: AbortSignal.timeout(8000),
+        })
+        if (r.ok) {
+          const j = await r.json()
+          const tag = String(j.tag_name || '').replace(/^v/i, '')
+          const asset = (j.assets || []).find((a) => a.name === 'voice-companion-android.apk')
+          const pub = String(c.server.publicUrl || '').replace(/\/+$/, '')
+          if (tag) data = {
+            latestVersion: tag,
+            releaseUrl: j.html_url || '',
+            publishedAt: j.published_at || '',
+            notes: String(j.body || '').slice(0, 2000),
+            apkUrl: pub ? pub + '/voice-companion-android.apk' : (asset?.browser_download_url || ''),
+          }
+        }
+      } catch {}
+      if (!data) {
+        try {
+          const f = join(DATA_DIR, 'app-update.json')
+          if (existsSync(f)) data = JSON.parse(readFileSync(f, 'utf8'))
+        } catch {}
+      }
+      if (data) appUpdateCache = { at: now, ...data }
+    }
+    if (!appUpdateCache) return sendJson(res, 200, { ok: false, error: '暂时无法检查更新' })
+    return sendJson(res, 200, { ok: true, ...appUpdateCache })
+  }
   if (pathname === '/api/status') {
     if (!checkHttpAuth(req, u)) return sendJson(res, 401, { ok: false, error: 'unauthorized' })
     return sendJson(res, 200, { ok: true, config: publicConfig(c), history: store.summary(), now: new Date().toISOString() })
@@ -322,6 +364,7 @@ server.on('upgrade', (req, socket, head) => {
   let u
   try { u = new URL(req.url || '/', 'http://localhost') } catch { socket.destroy(); return }
   if (u.pathname !== '/ws') { socket.destroy(); return }
+  wsDebug('upgrade ip=' + clientIp(req) + ' ua=' + String(req.headers['user-agent'] || '').slice(0, 40))
   const c = getConfig()
   const ip = clientIp(req)
   const now = Date.now()
@@ -659,8 +702,10 @@ async function pumpUtterances(conn) {
   try {
     if (!conn.turn) setState(conn, 'thinking')
     const wav = pcm16ToWav(item.pcm, c.call.sampleRate || 16000)
+    wsDebug('asr_start conn=' + conn.id.slice(0, 8) + ' pcmBytes=' + item.pcm.length + ' durationMs=' + (item.extra?.durationMs || 0))
     const text = await transcribe(c, wav, { signal: undefined, filename: 'speech.wav' })
     if (!conn.call) return
+    wsDebug('asr_done conn=' + conn.id.slice(0, 8) + ' text=' + JSON.stringify(String(text || '').slice(0, 80)))
     if (!text) {
       send(conn, { type: 'asr_final', id, text: '', mode: 'call', empty: true })
       if (!conn.turn) setState(conn, 'listening')
@@ -669,6 +714,7 @@ async function pumpUtterances(conn) {
     send(conn, { type: 'asr_final', id, text, mode: 'call', durationMs: item.extra?.durationMs || 0 })
     onCallUtterance(conn, text, id)
   } catch (e) {
+    wsDebug('asr_error conn=' + conn.id.slice(0, 8) + ' ' + (e?.message || e))
     if (e?.name !== 'AbortError' && conn.call) send(conn, { type: 'error', scope: 'call', message: friendlyError(e) })
     if (conn.call && !conn.turn) setState(conn, 'listening')
   } finally {
@@ -707,7 +753,16 @@ function onBinary(conn, data) {
     ? { threshold: c.call.bargeInThreshold || 0.045, startFrames: Math.max(3, Math.ceil((c.call.bargeInMs || 260) / 20)) }
     : {}
   const events = conn.vad.push(buf, opts)
+  if (!conn._dbgRmsLast || now - conn._dbgRmsLast > 1000) {
+    const maxR = Math.max(conn._dbgMaxRms || 0, pcm16Rms(buf))
+    conn._dbgRmsLast = now
+    conn._dbgMaxRms = 0
+    wsDebug('rms conn=' + conn.id.slice(0, 8) + ' rms=' + pcm16Rms(buf).toFixed(4) + ' maxRms=' + maxR.toFixed(4) + ' raw=' + buf.subarray(0, 12).toString('hex') + ' vadState=' + conn.vad.state + ' speechFrames=' + conn.vad.speechFrames + ' silenceFrames=' + conn.vad.silenceFrames + ' turn=' + !!conn.turn)
+  } else {
+    conn._dbgMaxRms = Math.max(conn._dbgMaxRms || 0, pcm16Rms(buf))
+  }
   for (const ev of events) {
+    wsDebug('vad conn=' + conn.id.slice(0, 8) + ' event=' + ev.type + ' durationMs=' + (ev.durationMs || 0))
     if (ev.type === 'speech_start') {
       conn.speechActive = true
       clearMergeTimer(conn)
@@ -790,13 +845,23 @@ wss.on('connection', (ws, req) => {
     authTimer: null,
   }
   conns.add(conn)
+  wsDebug('open conn=' + conn.id.slice(0, 8) + ' ip=' + ip)
+  ws.on('close', (code, reason) => { wsDebug('close conn=' + conn.id.slice(0, 8) + ' code=' + code + ' reason=' + String(reason || '') + ' authed=' + conn.authed + ' call=' + conn.call + ' binBytes=' + (conn._dbgBytes || 0)) })
+  ws.on('error', (e) => { wsDebug('error conn=' + conn.id.slice(0, 8) + ' ' + (e.message || e)) })
   conn.authTimer = setTimeout(() => {
     if (!conn.authed) try { ws.close(4401, 'auth timeout') } catch {}
   }, Math.max(2000, Number(c.limits.authTimeoutMs) || 5000))
 
   ws.on('pong', () => { conn.alive = true })
   ws.on('message', async (data, isBinary) => {
-    if (isBinary) return onBinary(conn, data)
+    if (isBinary) {
+      conn._dbgBytes = (conn._dbgBytes || 0) + data.length
+      if (!conn._dbgLast || Date.now() - conn._dbgLast > 1000) {
+        conn._dbgLast = Date.now()
+        wsDebug('binary conn=' + conn.id.slice(0, 8) + ' bytes=' + data.length + ' total=' + conn._dbgBytes + ' authed=' + conn.authed + ' call=' + conn.call + ' callStarted=' + conn.callStarted)
+      }
+      return onBinary(conn, data)
+    }
     let msg
     try { msg = JSON.parse(data.toString('utf8')) } catch { return }
     if (!msg || typeof msg !== 'object') return
@@ -820,6 +885,7 @@ wss.on('connection', (ws, req) => {
       conn.authed = true
       conn.clientId = String(msg.clientId || '').slice(0, 80)
       conn.mode = msg.mode === 'call' ? 'call' : 'info'
+      wsDebug('hello_ok conn=' + conn.id.slice(0, 8) + ' mode=' + conn.mode + ' clientId=' + conn.clientId)
       send(conn, {
         type: 'hello_ok',
         name: c.persona?.name || '哥伦比娅',
@@ -830,6 +896,7 @@ wss.on('connection', (ws, req) => {
       return
     }
 
+    if (msg.type === 'debug_audio') { wsDebug('app_audio conn=' + conn.id.slice(0, 8) + ' rms=' + msg.rms + ' src=' + msg.src); return }
     if (msg.type === 'ping') return send(conn, { type: 'pong', t: msg.t || Date.now() })
     if (msg.type === 'mic_state') {
       if (!conn.call) return
@@ -866,6 +933,7 @@ wss.on('connection', (ws, req) => {
       return
     }
     if (msg.type === 'call_start') {
+      wsDebug('call_start conn=' + conn.id.slice(0, 8))
       if (conn.turn) abortTurn(conn, 'call-start')
       startCall(conn)
       return

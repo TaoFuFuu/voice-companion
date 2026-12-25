@@ -52,6 +52,9 @@ public class SettingsActivity extends Activity {
     private Button saveBtn;
     private TextView msgView;
     private TextView effectiveView;
+    private TextView updateStatusView;
+    private Button updateCheckBtn;
+    private String latestApkUrl = "";
     private boolean loadingUi = false;
     private boolean loaded = false;
     private boolean saving = false;
@@ -286,10 +289,108 @@ public class SettingsActivity extends Activity {
         msgView.setPadding(dp(4), dp(8), dp(4), 0);
         addCardTo(content, msgView, 0);
 
+        addCardTo(content, textView("关于与更新", 17, C_INK, true), 22);
+        LinearLayout updateCard = card();
+        updateCard.addView(textView("声伴 v" + VoiceHttp.APP_VERSION, 14, C_INK, true));
+        updateStatusView = textView("正在检查更新…", 12, C_MUTED, false);
+        updateStatusView.setPadding(0, dp(6), 0, dp(10));
+        updateStatusView.setLineSpacing(dp(2), 1f);
+        updateCard.addView(updateStatusView);
+        updateCheckBtn = pillButton("检查更新", 0xFFF0ECE3, C_INK, 0x22132A3A, 13);
+        updateCheckBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (latestApkUrl != null && !latestApkUrl.isEmpty()) {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(latestApkUrl)));
+                    } catch (Exception e) {
+                        msgView.setText("打不开下载链接：" + VoiceApi.messageOf(e));
+                    }
+                } else {
+                    checkForUpdates(false);
+                }
+            }
+        });
+        updateCard.addView(updateCheckBtn, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        addCardTo(content, updateCard, 10);
+
         setContentView(root);
         applyStored(LocalSettings.load(this));
         updateInputsEnabled();
         loadSettings();
+        checkForUpdates(true);
+    }
+
+    private static int compareVersion(String a, String b) {
+        try {
+            String[] pa = String.valueOf(a == null ? "" : a).replaceFirst("^v", "").split("\\.");
+            String[] pb = String.valueOf(b == null ? "" : b).replaceFirst("^v", "").split("\\.");
+            int n = Math.max(pa.length, pb.length);
+            for (int i = 0; i < n; i++) {
+                int x = i < pa.length ? Integer.parseInt(pa[i].replaceAll("[^0-9].*$", "")) : 0;
+                int y = i < pb.length ? Integer.parseInt(pb[i].replaceAll("[^0-9].*$", "")) : 0;
+                if (x != y) return x > y ? 1 : -1;
+            }
+            return 0;
+        } catch (Exception e) { return 0; }
+    }
+
+    private void checkForUpdates(final boolean auto) {
+        if (updateStatusView == null || updateCheckBtn == null) return;
+        latestApkUrl = "";
+        updateCheckBtn.setText("检查更新");
+        if (auto) updateStatusView.setText("正在自动检查更新…");
+        else updateStatusView.setText("正在检查更新…");
+        updateCheckBtn.setEnabled(false);
+        updateCheckBtn.setAlpha(0.55f);
+        final String[] at = VoiceApi.baseAndToken(this);
+        if (at == null) {
+            updateStatusView.setText("未配对，无法检查更新");
+            updateCheckBtn.setEnabled(true); updateCheckBtn.setAlpha(1f);
+            return;
+        }
+        final String base = at[0], token = at[1];
+        new Thread(new Runnable() {
+            @Override public void run() {
+                VoiceHttp.Resp resp = null; Exception err = null;
+                try { resp = VoiceHttp.request("GET", base + "/api/app/version", token, null, 6000, 10000); }
+                catch (Exception e) { err = e; }
+                final VoiceHttp.Resp fr = resp; final Exception fe = err;
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        if (isFinishing() || isDestroyed()) return;
+                        updateCheckBtn.setEnabled(true); updateCheckBtn.setAlpha(1f);
+                        if (fe != null) {
+                            updateStatusView.setText((auto ? "自动检查更新失败：" : "检查更新失败：") + VoiceApi.messageOf(fe));
+                            return;
+                        }
+                        if (fr.code != 200) {
+                            updateStatusView.setText("检查更新失败：" + VoiceApi.apiErrorText(fr.body, fr.code));
+                            return;
+                        }
+                        try {
+                            JSONObject j = new JSONObject(fr.body);
+                            if (!j.optBoolean("ok", false)) {
+                                updateStatusView.setText("检查更新失败：" + j.optString("error", "暂时无法检查更新"));
+                                return;
+                            }
+                            String latest = j.optString("latestVersion", "");
+                            if (latest.isEmpty()) { updateStatusView.setText("当前已是最新版本 v" + VoiceHttp.APP_VERSION); return; }
+                            if (compareVersion(latest, VoiceHttp.APP_VERSION) > 0) {
+                                latestApkUrl = j.optString("apkUrl", "");
+                                if (latestApkUrl.isEmpty()) latestApkUrl = j.optString("releaseUrl", "");
+                                updateStatusView.setText("发现新版本 v" + latest + "（当前 v" + VoiceHttp.APP_VERSION + "），点下方按钮下载安装。");
+                                updateCheckBtn.setText("下载 v" + latest);
+                            } else {
+                                updateStatusView.setText("当前已是最新版本 v" + VoiceHttp.APP_VERSION);
+                                updateCheckBtn.setText("检查更新");
+                            }
+                        } catch (Exception e) {
+                            updateStatusView.setText("检查更新失败：" + VoiceApi.messageOf(e));
+                        }
+                    }
+                });
+            }
+        }, "voice-update-check").start();
     }
 
     private void updateInputsEnabled() {

@@ -1638,6 +1638,19 @@ public class MainActivity extends Activity {
         diagCard.addView(hintText("›", 22, C_MUTED));
         addToLinear(content, diagCard, 12);
 
+        LinearLayout audioCard = new LinearLayout(this);
+        audioCard.setOrientation(LinearLayout.HORIZONTAL);
+        audioCard.setGravity(Gravity.CENTER_VERTICAL);
+        audioCard.setPadding(dp(18), dp(16), dp(18), dp(16));
+        audioCard.setBackground(new RippleDrawable(ColorStateList.valueOf(0x14132A3A), strokeBackground(Color.WHITE, 18, C_LINE, 1), null));
+        audioCard.setClickable(true);
+        audioCard.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openAudioDevices(); }
+        });
+        audioCard.addView(titleText("声音设备（输入 / 输出）", 15, C_INK, true), new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        audioCard.addView(hintText("›", 22, C_MUTED));
+        addToLinear(content, audioCard, 12);
+
         refreshPersonalInfo();
         return outer;
     }
@@ -1711,6 +1724,11 @@ public class MainActivity extends Activity {
 
     private void openSettings() {
         startActivity(new Intent(this, SettingsActivity.class));
+        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
+    }
+
+    private void openAudioDevices() {
+        startActivity(new Intent(this, AudioDevicesActivity.class));
         overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
     }
 
