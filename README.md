@@ -3,8 +3,8 @@
 声伴是一套手机 ↔ 电脑的远程语音/文字伙伴套件：**DSH 设置页插件「声伴」**（本仓库根目录，包名 `dsh-voice-panel`）+ **本机语音服务**（`server/`）+ **Android 原生 App「声伴」**（`android/`）。手机可以通过一台有公网 IP 的服务器做中转（服务器提供 HTTPS 反向代理，本机用 SSH 反向隧道把语音服务端口送过去）或局域网访问电脑上的语音服务；通话支持语音识别、大模型回复、TTS 合成与克隆音色，未通话时也能纯文字聊天且不触发 TTS。
 
 - GitHub 仓库：<https://github.com/TaoFuFuu/voice-companion>
-- 最新 Release：<https://github.com/TaoFuFuu/voice-companion/releases/tag/v0.6.9>
-- 最新 APK：`voice-companion-android.apk`（**v0.6.9 / versionCode 18**，约 469 KB，`dev.voicecompanion.app`，应用名「声伴」，minSdk 26 / targetSdk 34）。SHA-256：`71D9926AD75145257E65DE4869EE11EC9E638F14A18A398BC86426D04A8D5732`
+- 最新 Release：<https://github.com/TaoFuFuu/voice-companion/releases/tag/v0.6.10>
+- 最新 APK：`voice-companion-android.apk`（**v0.6.10 / versionCode 19**，约 469 KB，`dev.voicecompanion.app`，应用名「声伴」，minSdk 26 / targetSdk 34）。SHA-256：`0D9B02845CEAC9B43FCCDD28C14AA230E4168B75E8E2385A5B8E881080356D14`
 
 > 首次使用请先看下面的「快速开始」。旧版「哥伦比娅语音」（包名 `dev.columbina.voice`）和新包名不同，如果手机上还有旧版，请先卸载旧版再安装「声伴」；服务器端的 `data/config.json`、语音策略、克隆音色和对话历史不受影响。
 
@@ -27,7 +27,7 @@
    - 按 DSH 插件安装约定同步 lockfile，往 `profiles/desktop/cordis.patch.yml` 末尾追加一行注释触发重组（或重启 DSH）。
    - 本插件不依赖 `@deepseek-ai/dsh-*` 宿主包，兼容 DSH 0.3.0-rc.4（React 19 客户端）。
 3. **打开设置页**：DSH → 设置 → 左侧「声伴」。在面板里点「启动语音服务」、查看状态/日志/云端接口配置、二维码和克隆音色入口。
-4. **安装 APK**：从 [Releases](https://github.com/TaoFuFuu/voice-companion/releases/tag/v0.6.9) 下载 `voice-companion-android.apk` 安装。手机和电脑无需同一 Wi-Fi（走公网中转时）；电脑端服务必须开启。
+4. **安装 APK**：从 [Releases](https://github.com/TaoFuFuu/voice-companion/releases/tag/v0.6.10) 下载 `voice-companion-android.apk` 安装。手机和电脑无需同一 Wi-Fi（走公网中转时）；电脑端服务必须开启。
 5. **配对**：手机 App → 通话页 →「扫一扫配对」扫 DSH 面板里的二维码（或手动粘贴配对链接）。配对链接含 token，请勿公开分享。配对信息保存在手机本机，退出 App/重启后仍保留。
 
 ## DSH 插件「声伴」使用说明
@@ -69,7 +69,12 @@
 
 ## 更新日志（Changelog / 日志）
 
-### v0.6.9（2026-12-25，当前版本）
+### v0.6.10（2026-12-25，当前版本）
+- **移除 App 内置默认服务器**：`DEFAULT_WS` 改为空字符串，APK 不再定向到任何个人阿里云地址；首次/重新配对必须扫码或粘贴完整配对链接（含服务器地址与 token），只填 token 不再接受。别人下载 APK 后只有扫码使用你自己的二维码或手动填写完整链接才会连到你的服务器。
+- 版本号 0.6.10 / versionCode 19。
+- 服务端同步最新 TTS 修复：TTS 语速 1.0 + WAV 输出裁剪与重试，减少尾音截断与逐句卡顿（详见 `server/lib/tts.mjs`、`server/server.mjs`）。
+
+### v0.6.9（2026-12-25）
 - **非通话文字聊天改走 HTTP**：新增 `POST /api/chat`（服务端 `speak:false`，不触发 TTS，等待完整回复返回）；Android 未通话发送文字不再依赖 WebSocket 握手（之前日志显示 App 的 HTTP 历史请求正常，但 WebSocket 升级根本没到 Caddy，导致一直「连接语音服务失败：Connection reset」）。失败自动重试最多 2 次，最终失败只在顶部行内提示并回填输入框。
 - 服务端重启并验证公网 `/api/chat` 返回 200、`speak:false`。
 

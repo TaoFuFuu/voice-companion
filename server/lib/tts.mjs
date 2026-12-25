@@ -1,6 +1,7 @@
 // 云端 TTS：OpenAI 兼容 /audio/speech（硅基流动 CosyVoice2 等；
 // 想用克隆音色：先在云平台控制台/复刻接口生成 voice_id，把它填进 config.tts.voice）
 import { VoiceError, joinEndpoint, readableError } from './llm.mjs'
+import { analyzeSpeechWav, trimSpeechWav } from './wav.mjs'
 
 function mimeFor(format, headerMime) {
   if (headerMime && /^audio\//i.test(headerMime)) return headerMime.split(';')[0].trim()
@@ -62,4 +63,38 @@ export async function synthesize(config, text, { signal, timeoutMs } = {}) {
     }
   }
   return { audio, mime: mimeFor(c.format, ct) }
+}
+
+/**
+ * 合成并检查尾音：CosyVoice2 在语速 >1（偶尔原速也会）时，输出可能在最后一个字中途戛然而止
+ * （WAV 末尾没有安静帧，最后一帧 RMS 仍然很高）。检测到截断就重试，最多 3 次；同时裁掉句首
+ * 过长的静音（常见 0.5–1 秒）和句尾多余空白，只留很短的自然停顿，避免逐句播放时一顿一顿。
+ * 非 WAV 输出或解析失败时原样返回，不做任何改动。
+ */
+export async function synthesizeSpeech(config, text, opts = {}) {
+  const maxAttempts = Math.max(1, Math.min(4, Number(opts.attempts || config.tts?.tailRetries) || 3))
+  let best = null
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const r = await synthesize(config, text, opts)
+    const a = analyzeSpeechWav(r.audio)
+    if (!a) return { ...r, attempts: attempt, truncated: false }
+    const score = a.voiced ? a.quietTailFrames : Number.MAX_SAFE_INTEGER
+    if (!a.voiced || !a.truncated) {
+      return {
+        audio: trimSpeechWav(r.audio, a),
+        mime: r.mime,
+        attempts: attempt,
+        truncated: false,
+        quietTailFrames: a.quietTailFrames,
+      }
+    }
+    if (!best || score > best.score) best = { r, a, score }
+  }
+  return {
+    audio: trimSpeechWav(best.r.audio, best.a),
+    mime: best.r.mime,
+    attempts: maxAttempts,
+    truncated: true,
+    quietTailFrames: best.a.quietTailFrames,
+  }
 }

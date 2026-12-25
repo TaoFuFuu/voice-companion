@@ -75,7 +75,7 @@ function pipeLines(stream, onLine) {
 }
 
 plain('============================================================')
-plain('  哥伦比娅 · 远程语音连线')
+plain('  声伴 · 远程语音连线')
 plain('  前台服务窗口（关闭本窗口或按 Ctrl+C 即停止服务）')
 plain('============================================================')
 plain(`  目录：${ROOT}`)
@@ -129,13 +129,13 @@ const on = (s, needVoice = false) => !!(s && s.baseUrl && s.model && (!needVoice
 say(`公网入口：${pubBase || '（未配置 server.publicUrl，只在本机可用）'}`)
 say(`云端接口：LLM ${on(cfg.llm) ? '已配置' : '待填'} · ASR ${on(cfg.asr) ? '已配置' : '待填'} · TTS ${on(cfg.tts, true) ? '已配置' : '待填'}`)
 if (!on(cfg.llm) || !on(cfg.asr) || !on(cfg.tts, true)) {
-  say('提示：云端接口没填全时服务也能启动；打开 DSH 设置 →「哥伦比娅语音」填好即可，填完下一轮自动生效。')
+  say('提示：云端接口没填全时服务也能启动；打开 DSH 设置 →「声伴语音」填好即可，填完下一轮自动生效。')
 }
 
 // 已有实例就不要重复拉起了
 if (await probe(localBase + '/api/health', 1200)) {
   say(`检测到 ${localBase} 已经有语音服务在运行（可能是另一个控制台窗口或残留进程）。`)
-  say('请先关闭原来的控制台窗口，或在 DSH 设置 →「哥伦比娅语音」里点「停止服务」，再重新启动。')
+  say('请先关闭原来的控制台窗口，或在 DSH 设置 →「声伴语音」里点「停止服务」，再重新启动。')
   process.exit(1)
 }
 

@@ -11,7 +11,7 @@ import { getConfig, publicConfig, DATA_DIR, PUBLIC_DIR } from './lib/config.mjs'
 import { HistoryStore } from './lib/store.mjs'
 import { streamChat, readableError, VoiceError } from './lib/llm.mjs'
 import { transcribe } from './lib/asr.mjs'
-import { synthesize } from './lib/tts.mjs'
+import { synthesizeSpeech } from './lib/tts.mjs'
 import { EnergyVad, pcm16ToWav, pcm16Rms } from './lib/vad.mjs'
 import { buildSystemPrompt, augmentUserText } from './lib/persona.mjs'
 import { bridge, readBinding } from './lib/session-bridge.mjs'
@@ -535,8 +535,9 @@ async function startTextTurn(conn, { text, mode = 'info', turnId, speak = true }
       turn.ttsQueue = turn.ttsQueue.then(async () => {
         if (turn.aborted || turn.controller.signal.aborted || conn.turn !== turn) return
         try {
-          const { audio, mime } = await synthesize(c, s, { signal: turn.controller.signal, timeoutMs: c.tts.timeoutMs })
+          const { audio, mime, attempts, truncated } = await synthesizeSpeech(c, s, { signal: turn.controller.signal, timeoutMs: c.tts.timeoutMs })
           if (turn.aborted || conn.turn !== turn) return
+          if (truncated) log(`TTS 尾音仍被截断（已试 ${attempts} 次）: ${s.length} 字`)
           turn.ttsSeq++
           turn.audioCount++
           send(conn, { type: 'audio', id: turn.id, seq: turn.ttsSeq, text: s, mime, data: audio.toString('base64') })

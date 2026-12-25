@@ -22,7 +22,7 @@ final class VoiceApi {
 
     /**
      * 部分手机系统 DNS 对 sslip.io 解析异常会让 App 请求连接错误目标而 Connection reset；
-     * 形如 120-24-60-22.sslip.io 的域名直接使用域名里编码的 IP，URL 仍保留原域名，
+     * 形如 192-168-1-10.sslip.io 的域名直接使用域名里编码的 IP，URL 仍保留原域名，
      * TLS SNI 与证书校验仍按原域名进行，不降低 HTTPS 安全性。
      */
     static okhttp3.Dns pinnedDns() {

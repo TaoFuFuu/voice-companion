@@ -72,8 +72,9 @@ public class MainActivity extends Activity {
     private static final int REQ_SCAN = 4202;
     private static final String PREFS = "columbina_voice";
     private static final String PREF_LINK = "pairing_link";
-    private static final String DEFAULT_WS = "wss://120-24-60-22.sslip.io/ws";
-    private static final String APP_VERSION = "0.6.9";
+    // 不内置任何服务器地址：必须通过扫码/粘贴完整配对链接指定自己的服务器
+    private static final String DEFAULT_WS = "";
+    private static final String APP_VERSION = "0.6.10";
     private static final int C_BG = 0xFFF7F5F0;
     private static final int C_INK = 0xFF132A3A;
     private static final int C_MUTED = 0xFF8A94A3;
@@ -755,7 +756,7 @@ public class MainActivity extends Activity {
         }
         String[] parsed = parsePairing(raw);
         if (parsed == null) {
-            toast("配对链接无效");
+            toast("请扫码或粘贴完整配对链接（含服务器地址）");
             return;
         }
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(PREF_LINK, raw.trim()).apply();
@@ -1674,7 +1675,7 @@ public class MainActivity extends Activity {
     // ───────────────────────── 配对解析 ─────────────────────────
 
     /**
-     * 接受整条配对链接 https://host/#t=TOKEN，或直接粘贴 token（走默认 wss 地址）。
+     * 接受整条配对链接 https://host/#t=TOKEN；App 不内置默认服务器，只填 token 不再接受。
      * 返回 [wsUrl, token]；无效返回 null。
      */
     static String[] parsePairing(String input) {
@@ -1701,7 +1702,7 @@ public class MainActivity extends Activity {
                 return null;
             }
         }
-        if (s.matches("[A-Za-z0-9_-]{16,128}")) return new String[]{DEFAULT_WS, s};
+        if (!DEFAULT_WS.isEmpty() && s.matches("[A-Za-z0-9_-]{16,128}")) return new String[]{DEFAULT_WS, s};
         return null;
     }
 }
