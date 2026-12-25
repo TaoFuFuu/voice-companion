@@ -5,7 +5,7 @@
 ## 产物
 
 - `dist/voice-companion-android.apk`（v0.6.6，约 469 KB；Android 桌面显示名「声伴」；包名改为 `dev.voicecompanion.app`（彻底去掉旧包身份，系统「应用信息」明确显示「声伴」；因为换了包名，安装后会和旧版「哥伦比娅语音」并存，需要先卸载旧版），versionCode 15 / versionName `0.6.6`，minSdk 26 / targetSdk 34；v2+v3 签名；debug 本地证书与旧版同一把 key，但包名已变，不能直接覆盖旧「哥伦比娅语音」，请先卸载旧版再安装）
-- 同一份 APK 放在 `F:\dsh\voice\public\voice-companion-android.apk`，本机语音服务启动后可经 `https://120-24-60-22.sslip.io/voice-companion-android.apk` 下载（旧的 `columbina-voice-android.apk` 文件名与路由已停用）。
+- 同一份 APK 放在 `F:\dsh\voice\public\voice-companion-android.apk`，本机语音服务启动后可经你配置的公网中转地址 `<publicUrl>/voice-companion-android.apk` 下载（旧的 `columbina-voice-android.apk` 文件名与路由已停用）。
 - APK 里没有任何 token / API key。配对链接、个人资料、会话头像只存在手机 App 私有目录。
 
 ## 功能

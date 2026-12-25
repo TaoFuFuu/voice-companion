@@ -1,6 +1,6 @@
 # 声伴 · Voice Companion
 
-声伴是一套手机 ↔ 电脑的远程语音/文字伙伴套件：**DSH 设置页插件「声伴」**（本仓库根目录，包名 `dsh-voice-panel`）+ **本机语音服务**（`server/`）+ **Android 原生 App「声伴」**（`android/`）。手机可以通过公网中转（推荐 Caddy HTTPS + SSH 反向隧道）或局域网访问电脑上的语音服务；通话支持语音识别、大模型回复、TTS 合成与克隆音色，未通话时也能纯文字聊天且不触发 TTS。
+声伴是一套手机 ↔ 电脑的远程语音/文字伙伴套件：**DSH 设置页插件「声伴」**（本仓库根目录，包名 `dsh-voice-panel`）+ **本机语音服务**（`server/`）+ **Android 原生 App「声伴」**（`android/`）。手机可以通过一台有公网 IP 的服务器做中转（服务器提供 HTTPS 反向代理，本机用 SSH 反向隧道把语音服务端口送过去）或局域网访问电脑上的语音服务；通话支持语音识别、大模型回复、TTS 合成与克隆音色，未通话时也能纯文字聊天且不触发 TTS。
 
 - GitHub 仓库：<https://github.com/TaoFuFuu/voice-companion>
 - 最新 Release：<https://github.com/TaoFuFuu/voice-companion/releases/tag/v0.6.9>
@@ -52,7 +52,7 @@
 - **设置**：
   - **克隆音色**：顶部显示当前音色（voice ID、模型、克隆/预置），支持「重试」；上传参考音频并克隆，成功后提示已同步到 DSH。
   - **语音策略**：连续语音合并（等待时间/最长等待时间/最多条数）和回复中消息补送（池上限/每轮补送段数）。设置采用**本机优先**：没配对/服务离线也能在本机修改保存，配对或网络恢复后自动同步到服务端。
-- **网络**：手机与电脑不在同一局域网时，App 通过公网地址（例：`https://120-24-60-22.sslip.io`）连到阿里云 Caddy 再经 SSH 反向隧道转到电脑 `127.0.0.1:8787`。**电脑端语音服务必须运行且电脑不能睡眠**，否则手机显示网络异常 / Connection reset。首次连接不慢：公网往返通常几十到一百多毫秒，回复速度主要取决于模型与 TTS。
+- **网络**：手机与电脑不在同一局域网时，手机访问你在 `server.publicUrl` 里配置的公网 HTTPS 地址；请求到中转服务器上的反向代理（如 Caddy），再经 SSH 反向隧道转到你电脑上的 `127.0.0.1:8787`。**电脑端语音服务必须运行且电脑不能睡眠**，否则手机显示网络异常 / Connection reset。公网往返通常几十到一百多毫秒，回复速度主要取决于模型与 TTS。
   - 如果手机浏览器能打开 `https://<你的域名>/api/health` 但 App 连不上，请检查手机系统的「联网控制/应用联网权限」是否允许「声伴」使用 Wi‑Fi 和流量、是否开了 VPN/私人 DNS/流量节省，或切换网络重试（本项目在测试机上遇到过家庭 Wi‑Fi 下 App HTTP 请求不可达、切流量恢复的情况，属于手机/网络侧限制，不是配对失效）。
 - **更新**：下载最新 Release APK 覆盖安装；配对记录、本机设置和头像会保留（卸载/清除应用数据才会丢失）。
 
@@ -65,7 +65,7 @@
 - DSH 会话桥：`/internal/bridge/next` 与 `/internal/bridge/event`，由根目录插件轮询；不需要 DSH 时也可直接用内置 LLM 对话（取决于 `server/data/bridge.json` 的绑定状态）。
 - 配置文件：`server/data/config.json`（参考 `server/config.example.json`，不要提交真实配置/密钥）；`server/data/app-settings.json` 为手机语音策略；首次运行需要可写的 `server/data/` 与 `server/logs/` 目录。
 - 启动方式（Windows）：`server/scripts/start-voice.bat`（内部 `node scripts/foreground-service.mjs`，前台控制台运行本地服务与服务端 SSH 反向隧道）；Linux/macOS 或手动：`cd server && npm install --omit=dev && node server.mjs`。生成配对二维码：`npm run pair`。
-- 公网中转参考：Caddy 反代 `120-24-60-22.sslip.io → 127.0.0.1:8787`（HTTPS 443），本机 `ssh -N -T -R 127.0.0.1:8787:127.0.0.1:8787 aliyun`；`config.json` 的 `server.publicUrl` 填公网地址。需要 Caddy 提供有效 HTTPS 证书，手机配对链接里的 `#t=` 是访问 token。
+- 公网中转（服务器只做中转）：准备一台有公网 IP、能 SSH 登录的服务器（云服务器或其它都行），装 Caddy 等反向代理并把 `https://<你的域名>` 反代到服务器本机的 `127.0.0.1:8787`（HTTPS 443，Caddy 可自动申请证书）；在电脑上运行 `ssh -N -T -R 127.0.0.1:8787:127.0.0.1:8787 <user>@<服务器地址>` 建立 SSH 反向隧道；把公网地址填进 `server/data/config.json` 的 `server.publicUrl`。手机端配对与访问都走这个公网地址，手机配对链接里的 `#t=` 是访问 token。服务器只做公网 HTTPS 反代与隧道中转，不存 API Key、配置文件或聊天记录，这些都在电脑本机。
 
 ## 更新日志（Changelog / 日志）
 
