@@ -764,6 +764,8 @@ public class VoiceCallService extends Service {
         micRunning = false;
         mainHandler.removeCallbacks(reconnectRunnable);
         clearPlayback();
+        // 挂断第一时间退出通话音频模式并关闭蓝牙 SCO，避免其他媒体停留在通话路由/通话音量
+        try { MicRouter.cleanup((AudioManager) getSystemService(AUDIO_SERVICE)); } catch (Exception ignored) {}
         WebCallSocket ws = webSocket;
         webSocket = null;
         if (ws != null) {
@@ -794,6 +796,7 @@ public class VoiceCallService extends Service {
     public void onDestroy() {
         if (sRunning) shutdown("已断开", false);
         clearPlayback();
+        try { MicRouter.cleanup((AudioManager) getSystemService(AUDIO_SERVICE)); } catch (Exception ignored) {}
         releaseWakeLock();
         WebCallSocket ws = webSocket;
         webSocket = null;
