@@ -124,6 +124,7 @@ public class MainActivity extends Activity {
     private boolean chatDraftActive = false;
     private boolean chatLoaded = false;
     private boolean chatPolling = false;
+    private boolean chatScrollPending = false;
     private int chatLiveRevision = 0;
     private String historySignature = "";
     private int chatRequestSeq = 0;
@@ -357,6 +358,7 @@ public class MainActivity extends Activity {
         updateNavStyles(page);
         positionNavIndicator(page, animate);
         if (page == 1) {
+            scrollChatToBottom();
             refreshChatHistory(true);
             startChatPolling();
         } else {
@@ -839,6 +841,16 @@ public class MainActivity extends Activity {
         chatList.setPadding(0, dp(4), 0, dp(12));
         chatScroll.addView(chatList);
         root.addView(chatScroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        chatScroll.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override public void onLayoutChange(View v, int left, int top, int right, int bottom, int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                scheduleChatScrollToBottomNow();
+            }
+        });
+        chatList.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override public void onLayoutChange(View v, int left, int top, int right, int bottom, int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                if (bottom != oldBottom) scheduleChatScrollToBottomNow();
+            }
+        });
 
         LinearLayout composer = new LinearLayout(this);
         composer.setOrientation(LinearLayout.HORIZONTAL);
@@ -1274,12 +1286,50 @@ public class MainActivity extends Activity {
     }
 
     private void scrollChatToBottom() {
-        if (chatScroll == null) return;
+        if (chatScroll == null || chatList == null) return;
+        chatScrollPending = true;
         chatScroll.post(new Runnable() {
             @Override public void run() {
-                try { chatScroll.fullScroll(View.FOCUS_DOWN); } catch (Exception ignored) {}
+                scrollChatToBottomNow();
             }
         });
+        // Layout can finish after the posted pass (new bubbles, status line or
+        // re-attaching the page). The layout listeners above also catch later
+        // height changes; this delayed pass covers an unchanged-bounds reattach.
+        final int[] tries = new int[] {0};
+        chatScroll.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (scrollChatToBottomNow()) {
+                    chatScrollPending = false;
+                } else if (tries[0]++ < 20) {
+                    chatScroll.postDelayed(this, 16);
+                } else {
+                    chatScrollPending = false;
+                }
+            }
+        }, 64);
+    }
+
+    private void scheduleChatScrollToBottomNow() {
+        if (!chatScrollPending || chatScroll == null || chatList == null) return;
+        chatScroll.post(new Runnable() {
+            @Override public void run() {
+                scrollChatToBottomNow();
+            }
+        });
+    }
+
+    private boolean scrollChatToBottomNow() {
+        if (chatScroll == null || chatList == null) return false;
+        int viewport = chatScroll.getHeight() - chatScroll.getPaddingTop() - chatScroll.getPaddingBottom();
+        int content = chatList.getHeight();
+        if (viewport <= 0 || content <= 0) return false;
+        try {
+            chatScroll.scrollTo(0, Math.max(0, content - viewport));
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     private String[] apiBaseAndToken() {
